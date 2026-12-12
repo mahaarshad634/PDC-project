@@ -1,8 +1,10 @@
 #include "common.h"
+#include "weather_analysis.h"
 #include <fstream>
 #include <iostream>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace
 {
@@ -10,22 +12,33 @@ namespace
     std::ofstream weatherCsv;
     int storedCount = 0;
     int rejectedCount = 0;
+    std::vector<Reading> recentReadings;
 
     void printAlerts(const Reading& reading)
     {
-        if (reading.temp > 40)
+        const AlertFlags alerts = getAlerts(reading);
+
+        if (alerts.heat)
         {
             std::cout << "  ALERT: Heat";
         }
-        if (reading.rain > 20)
+        if (alerts.cold)
+        {
+            std::cout << "  ALERT: Cold";
+        }
+        if (alerts.heavyRain)
         {
             std::cout << "  ALERT: Heavy rain";
         }
-        if (reading.wind > 60)
+        if (alerts.highWind)
         {
             std::cout << "  ALERT: High wind";
         }
-        if (reading.visibility < 200)
+        if (alerts.highHumidity)
+        {
+            std::cout << "  ALERT: High humidity";
+        }
+        if (alerts.fog)
         {
             std::cout << "  ALERT: Fog";
         }
@@ -40,11 +53,14 @@ namespace
         std::string connectedCity = "unknown";
         char receiveBuffer[512];
         int receivedBytes;
+        std::vector<Reading> snapshot;
+        bool snapshotReady = false;
 
         while ((receivedBytes = recv(clientSocket, receiveBuffer,
                                      sizeof receiveBuffer, 0)) > 0)
         {
             receivedData.append(receiveBuffer, receivedBytes);
+            snapshotReady = false;
 
             size_t lineEnd;
             while ((lineEnd = receivedData.find('\n')) != std::string::npos)
@@ -70,12 +86,26 @@ namespace
                 weatherCsv << line << '\n';
                 weatherCsv.flush();
                 ++storedCount;
+                recentReadings.push_back(reading);
                 std::cout << "[" << connectedCity
                           << "] temp=" << reading.temp
                           << " rain=" << reading.rain
                           << " wind=" << reading.wind
                           << " vis=" << reading.visibility;
                 printAlerts(reading);
+
+                if (storedCount % 100 == 0)
+                {
+                    snapshot = recentReadings;
+                    snapshotReady = true;
+                }
+            }
+
+            // Shared parallel processing runs after the mutex is released.
+            if (snapshotReady)
+            {
+                (void)processInParallel(snapshot, 4);
+                snapshotReady = false;
             }
 
             if (receivedData.size() > 4096)

@@ -56,6 +56,13 @@
 constexpr int SERVER_PORT = 8080;
 constexpr int CITY_COUNT = 3;
 
+constexpr double HEAT_ALERT_TEMPERATURE = 40.0;
+constexpr double COLD_ALERT_TEMPERATURE = 2.0;
+constexpr double HEAVY_RAIN_ALERT = 20.0;
+constexpr double HIGH_WIND_ALERT = 60.0;
+constexpr double HIGH_HUMIDITY_ALERT = 90.0;
+constexpr double FOG_ALERT_VISIBILITY = 200.0;
+
 struct Reading
 {
     int city;
@@ -65,6 +72,38 @@ struct Reading
     double wind;
     double visibility;
 };
+
+struct AlertFlags
+{
+    bool heat = false;
+    bool cold = false;
+    bool heavyRain = false;
+    bool highWind = false;
+    bool highHumidity = false;
+    bool fog = false;
+};
+
+inline AlertFlags getAlerts(const Reading& reading)
+{
+    AlertFlags alerts;
+    alerts.heat = reading.temp > HEAT_ALERT_TEMPERATURE;
+    alerts.cold = reading.temp < COLD_ALERT_TEMPERATURE;
+    alerts.heavyRain = reading.rain > HEAVY_RAIN_ALERT;
+    alerts.highWind = reading.wind > HIGH_WIND_ALERT;
+    alerts.highHumidity = reading.humidity > HIGH_HUMIDITY_ALERT;
+    alerts.fog = reading.visibility < FOG_ALERT_VISIBILITY;
+    return alerts;
+}
+
+inline int getAlertCount(const AlertFlags& alerts)
+{
+    return static_cast<int>(alerts.heat)
+        + static_cast<int>(alerts.cold)
+        + static_cast<int>(alerts.heavyRain)
+        + static_cast<int>(alerts.highWind)
+        + static_cast<int>(alerts.highHumidity)
+        + static_cast<int>(alerts.fog);
+}
 
 const char* const CITIES[3] = {"Lahore","Karachi","Islamabad"};
 
