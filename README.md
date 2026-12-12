@@ -70,6 +70,7 @@ after its TCP connection is closed.
 - `/alerts`: active alerts per city
 - `/routes`: Lahore-Islamabad and Lahore-Karachi status
 - `/benchmark`: load time, serial time, and 1/2/4/8-thread benchmark
+- `/reading`: submit a manual weather reading from the dashboard
 
 Example:
 
@@ -77,6 +78,7 @@ Example:
 curl http://127.0.0.1:8081/status
 curl http://127.0.0.1:8081/routes
 curl http://127.0.0.1:8081/benchmark
+curl -X POST -d "city=Lahore&temp=25&humidity=60&rain=0&wind=10&visibility=5000" http://127.0.0.1:8081/reading
 ```
 
 ## Parallel Analysis
@@ -123,6 +125,7 @@ The dashboard refreshes every three seconds and shows:
 - temperature and humidity charts
 - active alert lists
 - Lahore-Islamabad and Lahore-Karachi route statuses
+- manual weather input for any of the three cities
 - a benchmark button and timing chart
 
 ## Threading and Synchronization

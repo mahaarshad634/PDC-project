@@ -263,5 +263,37 @@ document.getElementById("refresh-button").addEventListener("click",
 document.getElementById("benchmark-button").addEventListener("click",
     runBenchmark);
 
+document.getElementById("reading-form").addEventListener("submit",
+    async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const message = document.getElementById("reading-message");
+        const submitButton = form.querySelector("button[type='submit']");
+        submitButton.disabled = true;
+
+        try {
+            const response = await fetch("/reading", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded"
+                },
+                body: new URLSearchParams(new FormData(form))
+            });
+            const result = await response.json();
+            if (!response.ok) {
+                throw new Error(result.error || "Reading was rejected");
+            }
+            message.className = "reading-message";
+            message.textContent = "Reading submitted successfully.";
+            form.reset();
+            await refreshDashboard();
+        } catch (error) {
+            message.className = "reading-message error";
+            message.textContent = error.message;
+        } finally {
+            submitButton.disabled = false;
+        }
+    });
+
 refreshDashboard();
 setInterval(refreshDashboard, 3000);

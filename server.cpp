@@ -7,6 +7,8 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <ctime>
+#include <exception>
 #include <thread>
 #include <vector>
 
@@ -181,6 +183,86 @@ int main()
         }
         json << "]}";
         response.set_content(json.str(), "application/json");
+    });
+
+    httpServer.Post("/reading",
+        [](const httplib::Request& request, httplib::Response& response)
+    {
+        if (!request.has_param("city")
+            || !request.has_param("temp")
+            || !request.has_param("humidity")
+            || !request.has_param("rain")
+            || !request.has_param("wind")
+            || !request.has_param("visibility"))
+        {
+            response.status = 400;
+            response.set_content("{\"error\":\"Missing reading fields\"}",
+                                 "application/json");
+            return;
+        }
+
+        const std::string city = request.get_param_value("city");
+        Reading reading{};
+        reading.city = -1;
+        for (int cityIndex = 0; cityIndex < CITY_COUNT; ++cityIndex)
+        {
+            if (city == CITIES[cityIndex])
+            {
+                reading.city = cityIndex;
+                break;
+            }
+        }
+
+        try
+        {
+            reading.temp = std::stod(request.get_param_value("temp"));
+            reading.humidity = std::stod(request.get_param_value("humidity"));
+            reading.rain = std::stod(request.get_param_value("rain"));
+            reading.wind = std::stod(request.get_param_value("wind"));
+            reading.visibility = std::stod(request.get_param_value("visibility"));
+        }
+        catch (const std::exception&)
+        {
+            response.status = 400;
+            response.set_content("{\"error\":\"Reading values must be numbers\"}",
+                                 "application/json");
+            return;
+        }
+
+        char timestamp[32];
+        std::time_t now = std::time(nullptr);
+        std::strftime(timestamp, sizeof timestamp,
+                      "%Y-%m-%d %H:%M:%S",
+                      std::localtime(&now));
+
+        std::string line = city + "," + timestamp
+            + "," + request.get_param_value("temp")
+            + "," + request.get_param_value("humidity")
+            + "," + request.get_param_value("rain")
+            + "," + request.get_param_value("wind")
+            + "," + request.get_param_value("visibility");
+
+        std::lock_guard<std::mutex> lock(outputMutex);
+        if (reading.city < 0
+            || !parseReading(line, reading)
+            || reading.city < 0)
+        {
+            response.status = 400;
+            response.set_content("{\"error\":\"Invalid city or reading range\"}",
+                                 "application/json");
+            return;
+        }
+
+        weatherCsv << line << '\n';
+        weatherCsv.flush();
+        ++storedCount;
+        recentReadings.push_back(reading);
+        latestReadings[reading.city] = reading;
+        hasLatestReading[reading.city] = true;
+        cityConnected[reading.city] = true;
+
+        response.set_content("{\"success\":true}",
+                             "application/json");
     });
 
     httpServer.Get("/status", [](const httplib::Request&, httplib::Response& response)

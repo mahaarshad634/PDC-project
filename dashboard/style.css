@@ -233,11 +233,55 @@ canvas {
     font-size: 13px;
 }
 
+.input-panel {
+    margin-bottom: 16px;
+}
+
+.reading-form {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(120px, 1fr)) auto;
+    gap: 12px;
+    align-items: end;
+    margin-top: 14px;
+}
+
+.reading-form label {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.reading-form input,
+.reading-form select {
+    width: 100%;
+    margin-top: 6px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 9px 10px;
+    background: white;
+    color: var(--text);
+}
+
+.reading-message {
+    min-height: 18px;
+    margin: 10px 0 0;
+    color: var(--green);
+    font-size: 13px;
+}
+
+.reading-message.error {
+    color: var(--red);
+}
+
 @media (max-width: 900px) {
     .city-grid,
     .content-grid,
     .lower-grid {
         grid-template-columns: 1fr;
+    }
+
+    .reading-form {
+        grid-template-columns: 1fr 1fr;
     }
 
     .topbar {
