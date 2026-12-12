@@ -1,42 +1,117 @@
 #pragma once
+
 #include <cstdio>
 #include <string>
+
 #ifdef _WIN32
   #include <winsock2.h>
   #include <ws2tcpip.h>
   typedef SOCKET sock_t;
-  inline void initNet(){ WSADATA w; WSAStartup(MAKEWORD(2,2), &w); }
-  inline void closeSock(sock_t s){ closesocket(s); }
-  inline void setTimeout(sock_t s,int sec){ DWORD ms=sec*1000; setsockopt(s,SOL_SOCKET,SO_RCVTIMEO,(const char*)&ms,sizeof ms); }
+
+  inline void initNetwork()
+  {
+      WSADATA data;
+      WSAStartup(MAKEWORD(2, 2), &data);
+  }
+
+  inline void closeSocket(sock_t socket)
+  {
+      closesocket(socket);
+  }
+
+  inline void setReceiveTimeout(sock_t socket, int seconds)
+  {
+      DWORD milliseconds = static_cast<DWORD>(seconds * 1000);
+      setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO,
+                 reinterpret_cast<const char*>(&milliseconds),
+                 sizeof milliseconds);
+  }
+
   #define SEND_FLAGS 0
 #else
   #include <arpa/inet.h>
   #include <sys/socket.h>
   #include <sys/time.h>
   #include <unistd.h>
+
   typedef int sock_t;
   #define INVALID_SOCKET (-1)
-  inline void initNet(){}
-  inline void closeSock(sock_t s){ close(s); }
-  inline void setTimeout(sock_t s,int sec){ timeval t{sec,0}; setsockopt(s,SOL_SOCKET,SO_RCVTIMEO,&t,sizeof t); }
+
+  inline void initNetwork() {}
+
+  inline void closeSocket(sock_t socket)
+  {
+      close(socket);
+  }
+
+  inline void setReceiveTimeout(sock_t socket, int seconds)
+  {
+      timeval timeout{seconds, 0};
+      setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+  }
+
   #define SEND_FLAGS MSG_NOSIGNAL
 #endif
 
-const int PORT = 8080;
+constexpr int SERVER_PORT = 8080;
+constexpr int CITY_COUNT = 3;
 
-struct Reading { int city; double temp, hum, rain, wind, vis; };
+struct Reading
+{
+    int city;
+    double temp;
+    double humidity;
+    double rain;
+    double wind;
+    double visibility;
+};
+
 const char* const CITIES[3] = {"Lahore","Karachi","Islamabad"};
 
-inline bool inRange(double v,double lo,double hi){ return v>=lo && v<=hi; }
+inline bool isInRange(double value, double minimum, double maximum)
+{
+    return value >= minimum && value <= maximum;
+}
 
 // line: city,timestamp,temp,humidity,rain,wind,visibility
-inline bool parseReading(const std::string& line, Reading& r){
-    char city[20], ts[32]; int used=0;
-    if(std::sscanf(line.c_str(),"%19[^,],%31[^,],%lf,%lf,%lf,%lf,%lf%n",
-        city,ts,&r.temp,&r.hum,&r.rain,&r.wind,&r.vis,&used)!=7) return false;
-    if(used!=(int)line.size()) return false;
-    r.city=-1;
-    for(int i=0;i<3;i++) if(std::string(city)==CITIES[i]) r.city=i;
-    return r.city>=0 && inRange(r.temp,-30,60) && inRange(r.hum,0,100) &&
-           inRange(r.rain,0,500) && inRange(r.wind,0,250) && inRange(r.vis,0,20000);
+inline bool parseReading(const std::string& line, Reading& reading)
+{
+    char cityName[20];
+    char timestamp[32];
+    int charactersUsed = 0;
+
+    if (std::sscanf(line.c_str(),
+                    "%19[^,],%31[^,],%lf,%lf,%lf,%lf,%lf%n",
+                    cityName,
+                    timestamp,
+                    &reading.temp,
+                    &reading.humidity,
+                    &reading.rain,
+                    &reading.wind,
+                    &reading.visibility,
+                    &charactersUsed) != 7)
+    {
+        return false;
+    }
+
+    if (charactersUsed != static_cast<int>(line.size()))
+    {
+        return false;
+    }
+
+    reading.city = -1;
+    for (int index = 0; index < CITY_COUNT; ++index)
+    {
+        if (cityName == std::string(CITIES[index]))
+        {
+            reading.city = index;
+        }
+    }
+
+    return reading.city >= 0
+        && isInRange(reading.temp, -30, 60)
+        && isInRange(reading.humidity, 0, 100)
+        && isInRange(reading.rain, 0, 500)
+        && isInRange(reading.wind, 0, 250)
+        && isInRange(reading.visibility, 0, 20000);
 }
