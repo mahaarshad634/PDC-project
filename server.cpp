@@ -23,38 +23,6 @@ namespace
     bool hasLatestReading[CITY_COUNT] = {false, false, false};
     bool cityConnected[CITY_COUNT] = {false, false, false};
 
-    std::string routeStatusFor(const Reading& reading)
-    {
-        if (reading.visibility < 200
-            || reading.rain > 20
-            || reading.wind > 60
-            || reading.temp > 40)
-        {
-            return "Delay";
-        }
-        if (reading.visibility < 1000
-            || reading.temp > 35
-            || reading.humidity > 90)
-        {
-            return "Caution";
-        }
-        return "Safe";
-    }
-
-    std::string worseRouteStatus(const std::string& first,
-                                 const std::string& second)
-    {
-        if (first == "Delay" || second == "Delay")
-        {
-            return "Delay";
-        }
-        if (first == "Caution" || second == "Caution")
-        {
-            return "Caution";
-        }
-        return "Safe";
-    }
-
     void printAlerts(const Reading& reading)
     {
         const AlertFlags alerts = getAlerts(reading);
@@ -276,36 +244,36 @@ int main()
     httpServer.Get("/routes", [](const httplib::Request&, httplib::Response& response)
     {
         std::lock_guard<std::mutex> lock(outputMutex);
-        std::string routeJson[CITY_COUNT];
+        RouteStatus routeStatus[CITY_COUNT];
 
         for (int cityIndex = 0; cityIndex < CITY_COUNT; ++cityIndex)
         {
             if (!cityConnected[cityIndex] || !hasLatestReading[cityIndex])
             {
-                routeJson[cityIndex] = "Unknown";
+                routeStatus[cityIndex] = RouteStatus::Unknown;
             }
             else
             {
-                routeJson[cityIndex] =
-                    routeStatusFor(latestReadings[cityIndex]);
+                routeStatus[cityIndex] =
+                    getRouteStatus(latestReadings[cityIndex]);
             }
         }
 
-        std::string lahoreIslamabad =
+        RouteStatus lahoreIslamabad =
             !cityConnected[0] || !cityConnected[2]
-                ? "Unknown"
-                : worseRouteStatus(routeJson[0], routeJson[2]);
-        std::string lahoreKarachi =
+                ? RouteStatus::Unknown
+                : worseRouteStatus(routeStatus[0], routeStatus[2]);
+        RouteStatus lahoreKarachi =
             !cityConnected[0] || !cityConnected[1]
-                ? "Unknown"
-                : worseRouteStatus(routeJson[0], routeJson[1]);
+                ? RouteStatus::Unknown
+                : worseRouteStatus(routeStatus[0], routeStatus[1]);
 
         std::ostringstream json;
         json << "{\"routes\":["
              << "{\"name\":\"Lahore-Islamabad\",\"status\":\""
-             << lahoreIslamabad << "\"}"
+             << routeStatusName(lahoreIslamabad) << "\"}"
              << ",{\"name\":\"Lahore-Karachi\",\"status\":\""
-             << lahoreKarachi << "\"}"
+             << routeStatusName(lahoreKarachi) << "\"}"
              << "]}";
         response.set_content(json.str(), "application/json");
     });

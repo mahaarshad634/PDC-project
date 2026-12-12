@@ -38,7 +38,7 @@ function riskFor(reading, alerts) {
     }
     if (reading.visibility < 200 || reading.rain > 20 ||
         reading.wind > 60 || reading.temp > 40) {
-        return "Risk";
+        return "Delay";
     }
     if (reading.visibility < 1000 || reading.temp > 35 ||
         reading.humidity > 90) {

@@ -62,6 +62,16 @@ constexpr double HEAVY_RAIN_ALERT = 20.0;
 constexpr double HIGH_WIND_ALERT = 60.0;
 constexpr double HIGH_HUMIDITY_ALERT = 90.0;
 constexpr double FOG_ALERT_VISIBILITY = 200.0;
+constexpr double CAUTION_VISIBILITY = 1000.0;
+constexpr double CAUTION_TEMPERATURE = 35.0;
+
+enum class RouteStatus
+{
+    Unknown,
+    Safe,
+    Caution,
+    Delay
+};
 
 struct Reading
 {
@@ -103,6 +113,56 @@ inline int getAlertCount(const AlertFlags& alerts)
         + static_cast<int>(alerts.highWind)
         + static_cast<int>(alerts.highHumidity)
         + static_cast<int>(alerts.fog);
+}
+
+inline RouteStatus getRouteStatus(const Reading& reading)
+{
+    if (reading.visibility < FOG_ALERT_VISIBILITY
+        || reading.rain > HEAVY_RAIN_ALERT
+        || reading.wind > HIGH_WIND_ALERT
+        || reading.temp > HEAT_ALERT_TEMPERATURE)
+    {
+        return RouteStatus::Delay;
+    }
+    if (reading.visibility < CAUTION_VISIBILITY
+        || reading.temp > CAUTION_TEMPERATURE
+        || reading.humidity > HIGH_HUMIDITY_ALERT)
+    {
+        return RouteStatus::Caution;
+    }
+    return RouteStatus::Safe;
+}
+
+inline const char* routeStatusName(RouteStatus status)
+{
+    switch (status)
+    {
+        case RouteStatus::Delay:
+            return "Delay";
+        case RouteStatus::Caution:
+            return "Caution";
+        case RouteStatus::Safe:
+            return "Safe";
+        default:
+            return "Unknown";
+    }
+}
+
+inline RouteStatus worseRouteStatus(RouteStatus first, RouteStatus second)
+{
+    if (first == RouteStatus::Unknown || second == RouteStatus::Unknown)
+    {
+        return RouteStatus::Unknown;
+    }
+    if (first == RouteStatus::Delay || second == RouteStatus::Delay)
+    {
+        return RouteStatus::Delay;
+    }
+    if (first == RouteStatus::Caution || second == RouteStatus::Caution)
+    {
+        return RouteStatus::Caution;
+    }
+    return RouteStatus::Safe;
 }
 
 const char* const CITIES[3] = {"Lahore","Karachi","Islamabad"};
