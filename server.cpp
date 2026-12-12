@@ -57,17 +57,18 @@ namespace
                 if (!parseReading(line, reading))
                 {
                     std::cout << "REJECTED (" << ++rejectedCount
-                              << "): " << line << '\n';
+                              << "): " << line << std::endl;
                     continue;
                 }
 
                 if (connectedCity == "unknown")
                 {
                     connectedCity = CITIES[reading.city];
-                    std::cout << "[" << connectedCity << "] CONNECTED\n";
+                    std::cout << "[" << connectedCity << "] CONNECTED" << std::endl;
                 }
 
                 weatherCsv << line << '\n';
+                weatherCsv.flush();
                 ++storedCount;
                 std::cout << "[" << connectedCity
                           << "] temp=" << reading.temp
