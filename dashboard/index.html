@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Smart Weather PDC</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <header class="topbar">
+        <div>
+            <p class="eyebrow">PARALLEL &amp; DISTRIBUTED COMPUTING</p>
+            <h1>Smart Weather PDC</h1>
+        </div>
+        <button id="refresh-button" type="button">Refresh</button>
+    </header>
+
+    <main>
+        <section class="section-heading">
+            <div>
+                <p class="eyebrow">LIVE NETWORK</p>
+                <h2>City Overview</h2>
+            </div>
+            <span id="update-time" class="update-time">Waiting for data</span>
+        </section>
+
+        <section id="city-grid" class="city-grid"></section>
+
+        <section class="content-grid">
+            <article class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">HISTORICAL VIEW</p>
+                        <h2>Temperature</h2>
+                    </div>
+                </div>
+                <canvas id="temperature-chart" width="680" height="260"></canvas>
+            </article>
+
+            <article class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">HISTORICAL VIEW</p>
+                        <h2>Humidity</h2>
+                    </div>
+                </div>
+                <canvas id="humidity-chart" width="680" height="260"></canvas>
+            </article>
+        </section>
+
+        <section class="content-grid lower-grid">
+            <article class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">ACTIVE CONDITIONS</p>
+                        <h2>Alerts</h2>
+                    </div>
+                </div>
+                <div id="alerts-list" class="alerts-list"></div>
+            </article>
+
+            <article class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">TRAVEL CONDITIONS</p>
+                        <h2>Route Status</h2>
+                    </div>
+                </div>
+                <div id="routes-list" class="routes-list"></div>
+            </article>
+        </section>
+
+        <section class="panel benchmark-panel">
+            <div class="panel-heading benchmark-heading">
+                <div>
+                    <p class="eyebrow">PARALLEL PERFORMANCE</p>
+                    <h2>Benchmark</h2>
+                </div>
+                <button id="benchmark-button" type="button">Run Benchmark</button>
+            </div>
+            <div id="benchmark-summary" class="benchmark-summary">
+                No benchmark run yet.
+            </div>
+            <canvas id="benchmark-chart" width="1200" height="300"></canvas>
+        </section>
+    </main>
+
+    <script src="/app.js"></script>
+</body>
+</html>

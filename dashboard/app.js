@@ -1,0 +1,267 @@
+const cityNames = ["Lahore", "Karachi", "Islamabad"];
+const history = {
+    Lahore: [],
+    Karachi: [],
+    Islamabad: []
+};
+
+async function fetchJson(path) {
+    const response = await fetch(path);
+    if (!response.ok) {
+        throw new Error(`${path} returned ${response.status}`);
+    }
+    return response.json();
+}
+
+function adviceFor(reading, alerts) {
+    if (!reading) {
+        return "Connect a client to receive local conditions.";
+    }
+    if (alerts.includes("Fog")) {
+        return "Low visibility: use fog lights and reduce speed.";
+    }
+    if (alerts.includes("Heavy rain") || alerts.includes("High wind")) {
+        return "Severe weather: avoid unnecessary travel.";
+    }
+    if (alerts.includes("Heat")) {
+        return "High heat: remain hydrated and limit exposure.";
+    }
+    if (alerts.includes("High humidity")) {
+        return "Humid conditions: sensitive travelers should take care.";
+    }
+    return "Conditions are currently normal.";
+}
+
+function riskFor(reading, alerts) {
+    if (!reading) {
+        return "Unknown";
+    }
+    if (reading.visibility < 200 || reading.rain > 20 ||
+        reading.wind > 60 || reading.temp > 40) {
+        return "Risk";
+    }
+    if (reading.visibility < 1000 || reading.temp > 35 ||
+        reading.humidity > 90) {
+        return "Caution";
+    }
+    return "Safe";
+}
+
+async function refreshDashboard() {
+    try {
+        const [latest, status, alerts] = await Promise.all([
+            fetchJson("/latest"),
+            fetchJson("/status"),
+            fetchJson("/alerts")
+        ]);
+        const alertByCity = Object.fromEntries(
+            alerts.cities.map(item => [item.city, item.alerts])
+        );
+        const statusByCity = Object.fromEntries(
+            status.cities.map(item => [item.city, item.connected])
+        );
+
+        const cityGrid = document.getElementById("city-grid");
+        cityGrid.innerHTML = "";
+
+        latest.cities.forEach(city => {
+            const reading = city.temp === undefined ? null : city;
+            const cityAlerts = alertByCity[city.city] || [];
+            const risk = statusByCity[city.city] ? riskFor(reading, cityAlerts) : "Unknown";
+
+            if (reading) {
+                history[city.city].push(reading);
+                if (history[city.city].length > 12) {
+                    history[city.city].shift();
+                }
+            }
+
+            const card = document.createElement("article");
+            card.className = "city-card";
+            card.innerHTML = `
+                <div class="city-card-header">
+                    <h3>${city.city}</h3>
+                    <span class="badge risk-${risk.toLowerCase()}">${risk}</span>
+                </div>
+                <div class="city-values">
+                    <div class="city-value">
+                        <strong>${reading ? `${reading.temp.toFixed(1)}°C` : "--"}</strong>
+                        <span>Temperature</span>
+                    </div>
+                    <div class="city-value">
+                        <strong>${reading ? `${Math.round(reading.humidity)}%` : "--"}</strong>
+                        <span>Humidity</span>
+                    </div>
+                </div>
+                <p class="advice">${adviceFor(reading, cityAlerts)}</p>
+            `;
+            cityGrid.appendChild(card);
+        });
+
+        const alertList = document.getElementById("alerts-list");
+        alertList.innerHTML = "";
+        latest.cities.forEach(city => {
+            const cityAlerts = alertByCity[city.city] || [];
+            const row = document.createElement("div");
+            row.className = "alert-row";
+            row.innerHTML = `
+                <strong>${city.city}</strong>
+                <span>${cityAlerts.length ? cityAlerts.join(", ") : "No active alerts"}</span>
+            `;
+            alertList.appendChild(row);
+        });
+
+        const routeData = await fetchJson("/routes");
+        const routeList = document.getElementById("routes-list");
+        routeList.innerHTML = "";
+        routeData.routes.forEach(route => {
+            const row = document.createElement("div");
+            row.className = "route-row";
+            row.innerHTML = `
+                <strong>${route.name}</strong>
+                <span class="status-badge risk-${route.status.toLowerCase()}">${route.status}</span>
+            `;
+            routeList.appendChild(row);
+        });
+
+        drawCityCharts();
+        document.getElementById("update-time").textContent =
+            `Updated ${new Date().toLocaleTimeString()}`;
+    } catch (error) {
+        document.getElementById("update-time").textContent =
+            "Server unavailable";
+        console.error(error);
+    }
+}
+
+function drawChart(canvasId, field, label) {
+    const canvas = document.getElementById(canvasId);
+    const context = canvas.getContext("2d");
+    context.clearRect(0, 0, canvas.width, canvas.height);
+
+    const colors = ["#276ef1", "#15956f", "#d84b5a"];
+    const padding = 38;
+    const chartWidth = canvas.width - padding * 2;
+    const chartHeight = canvas.height - padding * 2;
+    let values = [];
+    cityNames.forEach(city => {
+        history[city].forEach(reading => values.push(reading[field]));
+    });
+
+    if (!values.length) {
+        context.fillStyle = "#6f7890";
+        context.fillText("Waiting for live readings", padding, 140);
+        return;
+    }
+
+    const minimum = Math.floor(Math.min(...values) - 5);
+    const maximum = Math.ceil(Math.max(...values) + 5);
+
+    context.strokeStyle = "#dfe5ef";
+    context.fillStyle = "#6f7890";
+    context.textAlign = "right";
+    context.font = "12px Segoe UI";
+    for (let line = 0; line <= 4; line++) {
+        const y = padding + chartHeight * line / 4;
+        const value = maximum - (maximum - minimum) * line / 4;
+        context.beginPath();
+        context.moveTo(padding, y);
+        context.lineTo(canvas.width - padding, y);
+        context.stroke();
+        context.fillText(value.toFixed(0), padding - 8, y + 4);
+    }
+
+    cityNames.forEach((city, cityIndex) => {
+        const readings = history[city];
+        if (!readings.length) {
+            return;
+        }
+        context.strokeStyle = colors[cityIndex];
+        context.lineWidth = 2.5;
+        context.beginPath();
+        readings.forEach((reading, index) => {
+            const x = padding +
+                (readings.length === 1 ? chartWidth / 2 :
+                    chartWidth * index / (readings.length - 1));
+            const y = padding + chartHeight *
+                (1 - (reading[field] - minimum) / (maximum - minimum));
+            if (index === 0) {
+                context.moveTo(x, y);
+            } else {
+                context.lineTo(x, y);
+            }
+        });
+        context.stroke();
+    });
+
+    context.textAlign = "left";
+    context.fillStyle = "#6f7890";
+    context.fillText(label, padding, canvas.height - 8);
+}
+
+function drawCityCharts() {
+    drawChart("temperature-chart", "temp", "Temperature (°C)");
+    drawChart("humidity-chart", "humidity", "Humidity (%)");
+}
+
+async function runBenchmark() {
+    const button = document.getElementById("benchmark-button");
+    button.disabled = true;
+    button.textContent = "Running...";
+    try {
+        const benchmark = await fetchJson("/benchmark");
+        document.getElementById("benchmark-summary").textContent =
+            `${benchmark.record_count} records | Load ${benchmark.load_ms.toFixed(3)} ms | Serial ${benchmark.serial_ms === null ? "--" : benchmark.serial_ms.toFixed(3) + " ms"}`;
+        drawBenchmarkChart(benchmark);
+    } catch (error) {
+        document.getElementById("benchmark-summary").textContent =
+            "Benchmark failed.";
+        console.error(error);
+    } finally {
+        button.disabled = false;
+        button.textContent = "Run Benchmark";
+    }
+}
+
+function drawBenchmarkChart(benchmark) {
+    const canvas = document.getElementById("benchmark-chart");
+    const context = canvas.getContext("2d");
+    context.clearRect(0, 0, canvas.width, canvas.height);
+
+    const entries = benchmark.threads || [];
+    if (!entries.length) {
+        context.fillStyle = "#6f7890";
+        context.fillText("No benchmark data", 40, 140);
+        return;
+    }
+
+    const padding = 60;
+    const chartWidth = canvas.width - padding * 2;
+    const chartHeight = canvas.height - padding * 2;
+    const maximum = Math.max(...entries.map(item => item.ms), 1);
+    const barWidth = chartWidth / entries.length * 0.58;
+
+    entries.forEach((entry, index) => {
+        const x = padding + chartWidth * index / entries.length +
+            (chartWidth / entries.length - barWidth) / 2;
+        const height = chartHeight * entry.ms / maximum;
+        const y = padding + chartHeight - height;
+        context.fillStyle = entry.match ? "#276ef1" : "#d84b5a";
+        context.fillRect(x, y, barWidth, height);
+        context.fillStyle = "#172033";
+        context.textAlign = "center";
+        context.font = "14px Segoe UI";
+        context.fillText(`${entry.threads} thread(s)`, x + barWidth / 2,
+            canvas.height - 24);
+        context.fillText(`${entry.ms.toFixed(2)} ms`,
+            x + barWidth / 2, y - 8);
+    });
+}
+
+document.getElementById("refresh-button").addEventListener("click",
+    refreshDashboard);
+document.getElementById("benchmark-button").addEventListener("click",
+    runBenchmark);
+
+refreshDashboard();
+setInterval(refreshDashboard, 3000);
