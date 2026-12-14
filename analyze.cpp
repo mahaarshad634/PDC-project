@@ -105,6 +105,82 @@ namespace
         std::cout << "dataset.csv: " << recordCount << " records\n";
         return true;
     }
+
+    void runRecordSizeTests()
+    {
+        constexpr int RUN_COUNT = 10;
+        const long sizes[] = {100000, 1000000, 5000000};
+
+        for (long recordCount : sizes)
+        {
+            std::vector<Reading> readings;
+            readings.reserve(static_cast<size_t>(recordCount));
+            std::mt19937 generator(42);
+
+            for (long index = 0; index < recordCount; ++index)
+            {
+                Reading reading;
+                reading.city = static_cast<int>(index % CITY_COUNT);
+                reading.temp =
+                    static_cast<double>(generator() % 45);
+                reading.humidity =
+                    static_cast<double>(generator() % 101);
+                reading.rain =
+                    static_cast<double>(generator() % 30);
+                reading.wind =
+                    static_cast<double>(generator() % 80);
+                reading.visibility =
+                    static_cast<double>(generator() % 5000);
+                readings.push_back(reading);
+            }
+
+            Result baseResult;
+            processRange(readings, 0, readings.size(), baseResult);
+            double serialMilliseconds = 0.0;
+            for (int run = 0; run < RUN_COUNT; ++run)
+            {
+                serialMilliseconds += measureMilliseconds([&]
+                {
+                    processRange(readings, 0, readings.size(), baseResult);
+                });
+            }
+            serialMilliseconds /= RUN_COUNT;
+
+            std::cout << "\nRecords: " << recordCount
+                      << " | 1 warm-up + " << RUN_COUNT
+                      << " timed runs | Serial average "
+                      << serialMilliseconds << " ms\n";
+
+            for (int threadCount : {1, 2, 4, 8})
+            {
+                Result parallelResult =
+                    processInParallel(readings, threadCount);
+                double parallelMilliseconds = 0.0;
+                for (int run = 0; run < RUN_COUNT; ++run)
+                {
+                    parallelMilliseconds += measureMilliseconds([&]
+                    {
+                        parallelResult =
+                            processInParallel(readings, threadCount);
+                    });
+                }
+                parallelMilliseconds /= RUN_COUNT;
+
+                const double speedup =
+                    serialMilliseconds / parallelMilliseconds;
+                const double efficiency =
+                    speedup / static_cast<double>(threadCount);
+                std::cout << threadCount << " thread(s) "
+                          << parallelMilliseconds << " ms average"
+                          << "   speedup " << speedup
+                          << "   efficiency " << efficiency
+                          << "   match: "
+                          << (resultsMatch(baseResult, parallelResult)
+                              ? "YES" : "NO")
+                          << '\n';
+            }
+        }
+    }
 }
 
 int main(int argc, char** argv)
@@ -122,6 +198,12 @@ int main(int argc, char** argv)
         const long recordCount =
             argc > 2 ? std::atol(argv[2]) : 1000000;
         return generateDataset(recordCount) ? 0 : 1;
+    }
+
+    if (command == "test-sizes")
+    {
+        runRecordSizeTests();
+        return 0;
     }
 
     const std::string filename = command.empty() ? "dataset.csv" : command;
@@ -165,31 +247,43 @@ int main(int argc, char** argv)
     Result baseResult;
     Result parallelResult;
 
-    const double serialMilliseconds = measureMilliseconds([&]
+    processRange(readings, 0, readings.size(), baseResult);
+    double serialMilliseconds = 0.0;
+    for (int run = 0; run < RUN_COUNT; ++run)
     {
-        for (int run = 0; run < RUN_COUNT; ++run)
+        serialMilliseconds += measureMilliseconds([&]
         {
             processRange(readings, 0, readings.size(), baseResult);
-        }
-    }) / RUN_COUNT;
+        });
+    }
+    serialMilliseconds /= RUN_COUNT;
 
     std::cout << "Serial      " << serialMilliseconds
               << " ms   speedup 1.00\n";
 
     for (int threadCount : {1, 2, 4, 8})
     {
-        const double parallelMilliseconds = measureMilliseconds([&]
+        parallelResult = processInParallel(readings, threadCount);
+        double parallelMilliseconds = 0.0;
+        for (int run = 0; run < RUN_COUNT; ++run)
         {
-            for (int run = 0; run < RUN_COUNT; ++run)
+            parallelMilliseconds += measureMilliseconds([&]
             {
                 parallelResult =
                     processInParallel(readings, threadCount);
-            }
-        }) / RUN_COUNT;
+            });
+        }
+        parallelMilliseconds /= RUN_COUNT;
+
+        const double speedup =
+            serialMilliseconds / parallelMilliseconds;
+        const double efficiency =
+            speedup / static_cast<double>(threadCount);
 
         std::cout << threadCount << " thread(s) "
                   << parallelMilliseconds << " ms   speedup "
-                  << serialMilliseconds / parallelMilliseconds
+                  << speedup
+                  << "   efficiency " << efficiency
                   << "   match: "
                   << (resultsMatch(baseResult, parallelResult) ? "YES" : "NO")
                   << '\n';
@@ -208,7 +302,12 @@ int main(int argc, char** argv)
                   << "  min " << stats.minimumTemperature
                   << "  max " << stats.maximumTemperature
                   << "  rain total " << stats.rainSum
-                  << "  alerts " << stats.alertCount << '\n';
+                  << "  alerts " << stats.alertCount
+                  << "  heat index "
+                  << stats.heatIndexSum / stats.count
+                  << "  stddev "
+                  << std::sqrt(stats.temperatureM2 / stats.count)
+                  << '\n';
     }
 
     return 0;

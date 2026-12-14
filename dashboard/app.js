@@ -145,6 +145,8 @@ async function refreshDashboard() {
                     <div class="stat-value">Maximum<strong>${city.max === null ? "--" : `${city.max.toFixed(1)}°C`}</strong></div>
                     <div class="stat-value">Rain total<strong>${city.rain_total.toFixed(1)}</strong></div>
                     <div class="stat-value">Alerts<strong>${city.alerts}</strong></div>
+                    <div class="stat-value">Std deviation<strong>${city.temperature_stddev === null ? "--" : city.temperature_stddev.toFixed(2)}</strong></div>
+                    <div class="stat-value">Heat index<strong>${city.heat_index === null ? "--" : `${city.heat_index.toFixed(1)}°C`}</strong></div>
                 </div>
             `;
             statsGrid.appendChild(card);
@@ -237,8 +239,9 @@ async function runBenchmark() {
     try {
         const benchmark = await fetchJson("/benchmark");
         document.getElementById("benchmark-summary").textContent =
-            `${benchmark.source_file || "dataset.csv"} | ${benchmark.record_count} records | Load ${benchmark.load_ms.toFixed(3)} ms | Serial ${benchmark.serial_ms === null ? "--" : benchmark.serial_ms.toFixed(3) + " ms"}`;
+            `${benchmark.source_file || "dataset.csv"} | ${benchmark.record_count} records | Load ${benchmark.load_ms.toFixed(3)} ms | 1 warm-up + ${benchmark.timed_runs || 10} timed runs | Serial average ${benchmark.serial_ms === null ? "--" : benchmark.serial_ms.toFixed(3) + " ms"}`;
         drawBenchmarkChart(benchmark);
+        drawBenchmarkSpeedChart(benchmark);
     } catch (error) {
         document.getElementById("benchmark-summary").textContent =
             `Benchmark failed: ${error.message}`;
@@ -282,6 +285,68 @@ function drawBenchmarkChart(benchmark) {
         context.fillText(`${entry.ms.toFixed(2)} ms`,
             x + barWidth / 2, y - 8);
     });
+}
+
+function drawBenchmarkSpeedChart(benchmark) {
+    const canvas = document.getElementById("benchmark-speed-chart");
+    const context = canvas.getContext("2d");
+    context.clearRect(0, 0, canvas.width, canvas.height);
+
+    const entries = benchmark.threads || [];
+    if (!entries.length) {
+        context.fillStyle = "#6f7890";
+        context.fillText("No benchmark data", 40, 140);
+        return;
+    }
+
+    const padding = 60;
+    const chartWidth = canvas.width - padding * 2;
+    const chartHeight = canvas.height - padding * 2;
+    const maximum = Math.max(
+        ...entries.map(item => Math.max(item.speedup || 0,
+                                       item.efficiency || 0)),
+        1
+    );
+    const groupWidth = chartWidth / entries.length;
+    const barWidth = groupWidth * 0.28;
+
+    entries.forEach((entry, index) => {
+        const groupX = padding + groupWidth * index;
+        const speedHeight = chartHeight *
+            (entry.speedup || 0) / maximum;
+        const efficiencyHeight = chartHeight *
+            (entry.efficiency || 0) / maximum;
+        const speedX = groupX + (groupWidth - barWidth * 2 - 8) / 2;
+        const efficiencyX = speedX + barWidth + 8;
+
+        context.fillStyle = "#276ef1";
+        context.fillRect(speedX,
+            padding + chartHeight - speedHeight,
+            barWidth, speedHeight);
+        context.fillStyle = "#15956f";
+        context.fillRect(efficiencyX,
+            padding + chartHeight - efficiencyHeight,
+            barWidth, efficiencyHeight);
+
+        context.fillStyle = "#172033";
+        context.textAlign = "center";
+        context.font = "14px Segoe UI";
+        context.fillText(`${entry.threads} thread(s)`,
+            groupX + groupWidth / 2,
+            canvas.height - 24);
+        context.fillText(`${(entry.speedup || 0).toFixed(2)}x`,
+            speedX + barWidth / 2,
+            padding + chartHeight - speedHeight - 8);
+        context.fillText(`${((entry.efficiency || 0) * 100).toFixed(1)}%`,
+            efficiencyX + barWidth / 2,
+            padding + chartHeight - efficiencyHeight - 8);
+    });
+
+    context.textAlign = "left";
+    context.fillStyle = "#276ef1";
+    context.fillText("Blue: speedup", padding, 18);
+    context.fillStyle = "#15956f";
+    context.fillText("Green: efficiency", padding + 100, 18);
 }
 
 document.getElementById("refresh-button").addEventListener("click",

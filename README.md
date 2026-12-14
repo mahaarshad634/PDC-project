@@ -103,6 +103,16 @@ Analyze a specific file:
 ./analyze.exe dataset.csv
 ```
 
+Test 100000, 1000000, and 5000000 generated records:
+
+```bash
+./analyze.exe test-sizes
+```
+
+The benchmark uses one warm-up run followed by ten timed runs for serial and
+parallel processing. It reports average time, speedup, and efficiency
+(speedup divided by thread count).
+
 Demonstrate a data race, mutex protection, and thread-local accumulation:
 
 ```bash

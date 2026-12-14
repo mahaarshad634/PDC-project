@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -163,6 +164,50 @@ inline RouteStatus worseRouteStatus(RouteStatus first, RouteStatus second)
         return RouteStatus::Caution;
     }
     return RouteStatus::Safe;
+}
+
+// Return apparent temperature in Celsius using the NOAA heat-index formula.
+inline double getHeatIndex(const Reading& reading)
+{
+    double fahrenheit =
+        reading.temp * 9.0 / 5.0 + 32.0;
+    double relativeHumidity = reading.humidity;
+    double simple =
+        0.5 * (fahrenheit + 61.0
+             + ((fahrenheit - 68.0) * 1.2)
+             + (relativeHumidity * 0.094));
+
+    double heatIndex = simple;
+    if ((fahrenheit + simple) / 2.0 >= 80.0)
+    {
+        heatIndex =
+            -42.379
+            + 2.04901523 * fahrenheit
+            + 10.14333127 * relativeHumidity
+            - 0.22475541 * fahrenheit * relativeHumidity
+            - 0.00683783 * fahrenheit * fahrenheit
+            - 0.05481717 * relativeHumidity * relativeHumidity
+            + 0.00122874 * fahrenheit * fahrenheit * relativeHumidity
+            + 0.00085282 * fahrenheit * relativeHumidity * relativeHumidity
+            - 0.00000199 * fahrenheit * fahrenheit
+                           * relativeHumidity * relativeHumidity;
+
+        if (relativeHumidity < 13.0
+            && fahrenheit >= 80.0
+            && fahrenheit <= 112.0)
+        {
+            heatIndex -= ((13.0 - relativeHumidity) / 4.0)
+                * std::sqrt((17.0 - std::fabs(fahrenheit - 95.0)) / 17.0);
+        }
+        else if (relativeHumidity > 85.0
+                 && fahrenheit >= 80.0
+                 && fahrenheit <= 87.0)
+        {
+            heatIndex += ((relativeHumidity - 85.0) / 10.0)
+                * ((87.0 - fahrenheit) / 5.0);
+        }
+    }
+    return (heatIndex - 32.0) * 5.0 / 9.0;
 }
 
 const char* const CITIES[3] = {"Lahore","Karachi","Islamabad"};

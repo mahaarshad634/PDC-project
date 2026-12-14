@@ -1,6 +1,7 @@
 #include "common.h"
 #include "weather_analysis.h"
 #include "httplib.h"
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -388,13 +389,18 @@ int main()
             {
                 json << ",\"average\":" << stats.temperatureSum / stats.count
                      << ",\"min\":" << stats.minimumTemperature
-                     << ",\"max\":" << stats.maximumTemperature;
+                     << ",\"max\":" << stats.maximumTemperature
+                     << ",\"temperature_stddev\":" << std::sqrt(
+                         stats.temperatureM2 / stats.count)
+                     << ",\"heat_index\":" << stats.heatIndexSum / stats.count;
             }
             else
             {
                 json << ",\"average\":null"
                      << ",\"min\":null"
-                     << ",\"max\":null";
+                     << ",\"max\":null"
+                     << ",\"temperature_stddev\":null"
+                     << ",\"heat_index\":null";
             }
             json << ",\"rain_total\":" << stats.rainSum
                  << ",\"alerts\":" << stats.alertCount
@@ -480,31 +486,54 @@ int main()
             response.set_content(
                 "{\"source_file\":\"dataset.csv\",\"record_count\":0,"
                 "\"load_ms\":0.0,"
-                "\"serial_ms\":null,\"threads\":[]}",
+                "\"serial_ms\":null,\"warmup_runs\":1,"
+                "\"timed_runs\":10,\"threads\":[]}",
                 "application/json");
             return;
         }
 
         Result baseResult;
-        const double serialMilliseconds = measureMilliseconds([&]
+        processRange(readings, 0, readings.size(), baseResult);
+        double serialMilliseconds = 0.0;
+        constexpr int timedRunCount = 10;
+        for (int run = 0; run < timedRunCount; ++run)
         {
-            processRange(readings, 0, readings.size(), baseResult);
-        });
+            serialMilliseconds += measureMilliseconds([&]
+            {
+                processRange(readings, 0, readings.size(), baseResult);
+            });
+        }
+        serialMilliseconds /= timedRunCount;
 
         std::ostringstream json;
         json << "{\"source_file\":\"dataset.csv\",\"record_count\":" << readings.size()
              << ",\"load_ms\":" << loadMilliseconds
              << ",\"serial_ms\":" << serialMilliseconds
+             << ",\"warmup_runs\":1"
+             << ",\"timed_runs\":" << timedRunCount
              << ",\"threads\":[";
 
         for (int threadIndex = 0; threadIndex < 4; ++threadIndex)
         {
             const int threadCount = 1 << threadIndex;
             Result parallelResult;
-            const double parallelMilliseconds = measureMilliseconds([&]
+            parallelResult = processInParallel(readings, threadCount);
+
+            double parallelMilliseconds = 0.0;
+            for (int run = 0; run < timedRunCount; ++run)
             {
-                parallelResult = processInParallel(readings, threadCount);
-            });
+                parallelMilliseconds += measureMilliseconds([&]
+                {
+                    parallelResult =
+                        processInParallel(readings, threadCount);
+                });
+            }
+            parallelMilliseconds /= timedRunCount;
+
+            const double speedup =
+                serialMilliseconds / parallelMilliseconds;
+            const double efficiency =
+                speedup / static_cast<double>(threadCount);
 
             if (threadIndex > 0)
             {
@@ -512,7 +541,8 @@ int main()
             }
             json << "{\"threads\":" << threadCount
                  << ",\"ms\":" << parallelMilliseconds
-                 << ",\"speedup\":" << serialMilliseconds / parallelMilliseconds
+                 << ",\"speedup\":" << speedup
+                 << ",\"efficiency\":" << efficiency
                  << ",\"match\":"
                  << (resultsMatch(baseResult, parallelResult)
                          ? "true" : "false")

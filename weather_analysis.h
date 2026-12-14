@@ -13,6 +13,9 @@ struct Stats
     long alertCount = 0;
     double temperatureSum = 0;
     double rainSum = 0;
+    double heatIndexSum = 0;
+    double temperatureMean = 0;
+    double temperatureM2 = 0;
     double maximumTemperature = -1e9;
     double minimumTemperature = 1e9;
 };
@@ -38,6 +41,12 @@ inline void processRange(const std::vector<Reading>& readings,
         ++stats.count;
         stats.temperatureSum += reading.temp;
         stats.rainSum += reading.rain;
+        stats.heatIndexSum += getHeatIndex(reading);
+        const double delta = reading.temp - stats.temperatureMean;
+        stats.temperatureMean +=
+            delta / static_cast<double>(stats.count);
+        stats.temperatureM2 +=
+            delta * (reading.temp - stats.temperatureMean);
         stats.maximumTemperature =
             std::max(stats.maximumTemperature, reading.temp);
         stats.minimumTemperature =
@@ -86,17 +95,52 @@ inline Result processInParallel(const std::vector<Reading>& readings,
         {
             Stats& destination = total.cities[cityIndex];
             const Stats& source = partial.cities[cityIndex];
+            const double destinationCount =
+                static_cast<double>(destination.count);
 
             destination.count += source.count;
             destination.alertCount += source.alertCount;
             destination.temperatureSum += source.temperatureSum;
             destination.rainSum += source.rainSum;
+            destination.heatIndexSum += source.heatIndexSum;
             destination.maximumTemperature =
                 std::max(destination.maximumTemperature,
                          source.maximumTemperature);
             destination.minimumTemperature =
                 std::min(destination.minimumTemperature,
                          source.minimumTemperature);
+
+            if (source.count > 0)
+            {
+                if (destinationCount == 0)
+                {
+                    destination.temperatureMean =
+                        source.temperatureMean;
+                    destination.temperatureM2 =
+                        source.temperatureM2;
+                }
+                else
+                {
+                    const double sourceCount =
+                        static_cast<double>(source.count);
+                    const double combinedMean =
+                        destination.temperatureMean;
+                    const double sourceMean =
+                        source.temperatureMean;
+                    const double newCount =
+                        destinationCount + sourceCount;
+                    const double delta =
+                        sourceMean - combinedMean;
+
+                    destination.temperatureM2 +=
+                        source.temperatureM2
+                        + delta * delta
+                        * destinationCount * sourceCount / newCount;
+                    destination.temperatureMean =
+                        (combinedMean * destinationCount
+                         + sourceMean * sourceCount) / newCount;
+                }
+            }
         }
     }
     return total;
@@ -118,6 +162,11 @@ inline bool resultsMatch(const Result& first, const Result& second)
         }
         if (std::fabs(a.temperatureSum - b.temperatureSum) > 1e-4
             || std::fabs(a.rainSum - b.rainSum) > 1e-4)
+        {
+            return false;
+        }
+        if (std::fabs(a.heatIndexSum - b.heatIndexSum) > 1e-4
+            || std::fabs(a.temperatureM2 - b.temperatureM2) > 1e-4)
         {
             return false;
         }
