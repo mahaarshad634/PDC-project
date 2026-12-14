@@ -3,7 +3,10 @@
 #include "httplib.h"
 #include <cmath>
 #include <cstdio>
+#include <condition_variable>
+#include <deque>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <mutex>
 #include <sstream>
@@ -71,6 +74,89 @@ namespace
         }
         std::cout << '\n';
     }
+
+    class ClientThreadPool
+    {
+    public:
+        explicit ClientThreadPool(size_t threadCount)
+            : inFlight(0),
+              stopping(false)
+        {
+            for (size_t index = 0; index < threadCount; ++index)
+            {
+                workers.emplace_back([this]
+                {
+                    while (true)
+                    {
+                        std::function<void()> task;
+                        {
+                            // The mutex protects the queue and in-flight count.
+                            // The condition variable lets workers wait without
+                            // busy-looping and wakes them when work is queued.
+                            std::unique_lock<std::mutex> lock(poolMutex);
+                            workAvailable.wait(lock, [this]
+                            {
+                                return stopping || !tasks.empty();
+                            });
+                            if (stopping && tasks.empty())
+                            {
+                                return;
+                            }
+                            task = std::move(tasks.front());
+                            tasks.pop_front();
+                        }
+
+                        task();
+
+                        {
+                            std::lock_guard<std::mutex> lock(poolMutex);
+                            --inFlight;
+                        }
+                        workAvailable.notify_all();
+                    }
+                });
+            }
+        }
+
+        ~ClientThreadPool()
+        {
+            {
+                std::lock_guard<std::mutex> lock(poolMutex);
+                stopping = true;
+            }
+            workAvailable.notify_all();
+            for (std::thread& worker : workers)
+            {
+                if (worker.joinable())
+                {
+                    worker.join();
+                }
+            }
+        }
+
+        bool submit(std::function<void()> task)
+        {
+            // inFlight includes running and queued jobs, so accepted clients
+            // never exceed the fixed pool capacity.
+            std::lock_guard<std::mutex> lock(poolMutex);
+            if (stopping || inFlight >= workers.size())
+            {
+                return false;
+            }
+            ++inFlight;
+            tasks.push_back(std::move(task));
+            workAvailable.notify_one();
+            return true;
+        }
+
+    private:
+        std::mutex poolMutex;
+        std::condition_variable workAvailable;
+        std::deque<std::function<void()>> tasks;
+        std::vector<std::thread> workers;
+        size_t inFlight;
+        bool stopping;
+    };
 
     void handleClient(sock_t clientSocket)
     {
@@ -577,13 +663,31 @@ int main()
         return 1;
     }
 
+    constexpr size_t CLIENT_POOL_SIZE = 4;
+    ClientThreadPool clientPool(CLIENT_POOL_SIZE);
     std::cout << "Server listening on port " << SERVER_PORT << '\n';
     while (true)
     {
         sock_t clientSocket = accept(serverSocket, nullptr, nullptr);
         if (clientSocket != INVALID_SOCKET)
         {
-            std::thread(handleClient, clientSocket).detach();
+            const bool accepted =
+                clientPool.submit([clientSocket]
+                {
+                    handleClient(clientSocket);
+                });
+            if (!accepted)
+            {
+                const char rejectMessage[] =
+                    "ERROR: connection limit reached (4 clients)\n";
+                send(clientSocket, rejectMessage,
+                     static_cast<int>(sizeof rejectMessage - 1),
+                     SEND_FLAGS);
+                closeSocket(clientSocket);
+                std::lock_guard<std::mutex> lock(outputMutex);
+                std::cout << "CONNECTION REJECTED: client limit of "
+                          << CLIENT_POOL_SIZE << " reached\n";
+            }
         }
     }
 }

@@ -106,6 +106,20 @@ int main(int argc, char** argv)
         if (connect(socket, reinterpret_cast<sockaddr*>(&address),
                     sizeof address) == 0)
         {
+            setReceiveTimeout(socket, 1);
+            char rejectMessage[256];
+            const int rejectBytes =
+                recv(socket, rejectMessage, sizeof rejectMessage - 1, 0);
+            if (rejectBytes > 0)
+            {
+                rejectMessage[rejectBytes] = '\0';
+                std::cerr << rejectMessage << std::flush;
+                closeSocket(socket);
+                std::cout << "Retrying in 3 seconds...\n";
+                std::this_thread::sleep_for(std::chrono::seconds(3));
+                continue;
+            }
+            setReceiveTimeout(socket, 10);
             std::cout << city << " connected\n";
 
             while (true)

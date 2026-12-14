@@ -146,7 +146,12 @@ The dashboard refreshes every three seconds and shows:
 
 ## Threading and Synchronization
 
-- Each TCP client is handled by a detached thread.
+- A fixed-size pool of four `std::thread` workers handles TCP clients.
+- A pool mutex and `std::condition_variable` protect the work queue and wake
+  idle workers. The pool's in-flight count rejects extra clients once all four
+  slots are occupied.
+- Benchmark processing uses separate worker threads and is not counted against
+  the four-client pool limit.
 - A mutex protects the CSV file, counters, latest readings, connection status,
   and console output.
 - Parallel analysis uses a local `Result` in each worker thread.
