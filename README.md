@@ -84,8 +84,11 @@ curl http://127.0.0.1:8081/status
 curl http://127.0.0.1:8081/routes
 curl http://127.0.0.1:8081/stats
 curl http://127.0.0.1:8081/benchmark
-curl -X POST -d "city=Lahore&temp=25&humidity=60&rain=0&wind=10&visibility=5000" http://127.0.0.1:8081/reading
+curl -X POST -H "Authorization: Bearer $WEATHER_API_TOKEN" -d "city=Lahore&temp=25&humidity=60&rain=0&wind=10&visibility=5000" http://127.0.0.1:8081/reading
 ```
+
+Set `WEATHER_API_TOKEN` before starting the server. `POST /reading` requires
+`Authorization: Bearer <token>`; missing or incorrect tokens return 401.
 
 ## Parallel Analysis
 
@@ -142,6 +145,7 @@ The dashboard refreshes every three seconds and shows:
 - active alert lists
 - Lahore-Islamabad and Lahore-Karachi route statuses
 - manual weather input for any of the three cities
+- rain, wind, and visibility values for each city card
 - a benchmark button and timing chart
 
 ## Threading and Synchronization

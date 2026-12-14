@@ -2,6 +2,7 @@
 #include "weather_analysis.h"
 #include "httplib.h"
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <condition_variable>
 #include <deque>
@@ -19,6 +20,12 @@
 namespace
 {
     constexpr int HTTP_PORT = 8081;
+    const std::string API_TOKEN =
+        []()
+        {
+            const char* value = std::getenv("WEATHER_API_TOKEN");
+            return value ? std::string(value) : std::string();
+        }();
 
     std::mutex outputMutex;
     std::ofstream weatherCsv;
@@ -290,7 +297,9 @@ int main()
                      << ",\"humidity\":" << reading.humidity
                      << ",\"rain\":" << reading.rain
                      << ",\"wind\":" << reading.wind
-                     << ",\"visibility\":" << reading.visibility;
+                     << ",\"visibility\":" << reading.visibility
+                     << ",\"risk\":\"" << getRiskName(reading) << "\""
+                     << ",\"advice\":\"" << getWeatherAdvice(reading) << "\"";
             }
             json << '}';
         }
@@ -301,6 +310,30 @@ int main()
     httpServer.Post("/reading",
         [](const httplib::Request& request, httplib::Response& response)
     {
+        if (API_TOKEN.empty())
+        {
+            response.status = 503;
+            response.set_content(
+                "{\"error\":\"WEATHER_API_TOKEN environment variable is not configured\"}",
+                "application/json");
+            return;
+        }
+
+        const std::string authorization =
+            request.has_header("Authorization")
+                ? request.get_header_value("Authorization")
+                : std::string();
+        const std::string bearerPrefix = "Bearer ";
+        if (authorization.compare(0, bearerPrefix.size(), bearerPrefix) != 0
+            || authorization.substr(bearerPrefix.size()) != API_TOKEN)
+        {
+            response.status = 401;
+            response.set_content(
+                "{\"error\":\"Unauthorized: valid Bearer token required\"}",
+                "application/json");
+            return;
+        }
+
         if (!request.has_param("city")
             || !request.has_param("temp")
             || !request.has_param("humidity")
@@ -430,10 +463,13 @@ int main()
             {
                 json << ',';
             }
-            json << "{\"city\":\"" << CITIES[cityIndex] << "\",\"alerts\":[";
+            json << "{\"city\":\"" << CITIES[cityIndex] << "\"";
             if (hasLatestReading[cityIndex])
             {
                 const AlertFlags alerts = getAlerts(latestReadings[cityIndex]);
+                json << ",\"risk\":\"" << getRiskName(latestReadings[cityIndex]) << "\""
+                     << ",\"advice\":\"" << getWeatherAdvice(latestReadings[cityIndex]) << "\"";
+                json << ",\"alerts\":[";
                 bool first = true;
                 auto addAlert = [&json, &first](const char* name)
                 {
@@ -450,8 +486,13 @@ int main()
                 if (alerts.highWind) addAlert("High wind");
                 if (alerts.highHumidity) addAlert("High humidity");
                 if (alerts.fog) addAlert("Fog");
+                json << ']';
             }
-            json << "]}";
+            else
+            {
+                json << ",\"risk\":\"Unknown\",\"advice\":\"Connect a client to receive local conditions.\",\"alerts\":[]";
+            }
+            json << '}';
         }
         json << "]}";
         response.set_content(json.str(), "application/json");

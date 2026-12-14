@@ -106,6 +106,53 @@ inline AlertFlags getAlerts(const Reading& reading)
     return alerts;
 }
 
+inline const char* getRiskName(const Reading& reading)
+{
+    if (reading.visibility < FOG_ALERT_VISIBILITY
+        || reading.rain > HEAVY_RAIN_ALERT
+        || reading.wind > HIGH_WIND_ALERT
+        || reading.temp > HEAT_ALERT_TEMPERATURE)
+    {
+        return "Delay";
+    }
+    if (reading.visibility < CAUTION_VISIBILITY
+        || reading.temp > CAUTION_TEMPERATURE
+        || reading.humidity > HIGH_HUMIDITY_ALERT)
+    {
+        return "Caution";
+    }
+    return "Safe";
+}
+
+inline const char* getWeatherAdvice(const Reading& reading)
+{
+    if (reading.visibility < FOG_ALERT_VISIBILITY)
+    {
+        return "Low visibility: use fog lights and reduce speed.";
+    }
+    if (reading.rain > HEAVY_RAIN_ALERT)
+    {
+        return "Heavy rain: avoid unnecessary travel.";
+    }
+    if (reading.wind > HIGH_WIND_ALERT)
+    {
+        return "High wind: avoid unnecessary travel.";
+    }
+    if (reading.temp < COLD_ALERT_TEMPERATURE)
+    {
+        return "Cold conditions: wear warm clothing and limit exposure.";
+    }
+    if (reading.temp > 35.0)
+    {
+        return "Heat above 35 C: remain hydrated and limit exposure.";
+    }
+    if (reading.humidity > HIGH_HUMIDITY_ALERT)
+    {
+        return "High humidity: sensitive travelers should take care.";
+    }
+    return "Conditions are currently normal.";
+}
+
 inline int getAlertCount(const AlertFlags& alerts)
 {
     return static_cast<int>(alerts.heat)
@@ -118,16 +165,12 @@ inline int getAlertCount(const AlertFlags& alerts)
 
 inline RouteStatus getRouteStatus(const Reading& reading)
 {
-    if (reading.visibility < FOG_ALERT_VISIBILITY
-        || reading.rain > HEAVY_RAIN_ALERT
-        || reading.wind > HIGH_WIND_ALERT
-        || reading.temp > HEAT_ALERT_TEMPERATURE)
+    const char* riskName = getRiskName(reading);
+    if (std::string(riskName) == "Delay")
     {
         return RouteStatus::Delay;
     }
-    if (reading.visibility < CAUTION_VISIBILITY
-        || reading.temp > CAUTION_TEMPERATURE
-        || reading.humidity > HIGH_HUMIDITY_ALERT)
+    if (std::string(riskName) == "Caution")
     {
         return RouteStatus::Caution;
     }

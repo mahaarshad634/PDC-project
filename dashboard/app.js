@@ -13,40 +13,6 @@ async function fetchJson(path) {
     return response.json();
 }
 
-function adviceFor(reading, alerts) {
-    if (!reading) {
-        return "Connect a client to receive local conditions.";
-    }
-    if (alerts.includes("Fog")) {
-        return "Low visibility: use fog lights and reduce speed.";
-    }
-    if (alerts.includes("Heavy rain") || alerts.includes("High wind")) {
-        return "Severe weather: avoid unnecessary travel.";
-    }
-    if (alerts.includes("Heat")) {
-        return "High heat: remain hydrated and limit exposure.";
-    }
-    if (alerts.includes("High humidity")) {
-        return "Humid conditions: sensitive travelers should take care.";
-    }
-    return "Conditions are currently normal.";
-}
-
-function riskFor(reading, alerts) {
-    if (!reading) {
-        return "Unknown";
-    }
-    if (reading.visibility < 200 || reading.rain > 20 ||
-        reading.wind > 60 || reading.temp > 40) {
-        return "Delay";
-    }
-    if (reading.visibility < 1000 || reading.temp > 35 ||
-        reading.humidity > 90) {
-        return "Caution";
-    }
-    return "Safe";
-}
-
 async function refreshDashboard() {
     try {
         const [latest, status, alerts, stats] = await Promise.all([
@@ -70,7 +36,7 @@ async function refreshDashboard() {
             const cityAlerts = alertByCity[city.city] || [];
             const cityStatus = statusByCity[city.city];
             const risk = cityStatus && cityStatus.connected
-                ? riskFor(reading, cityAlerts)
+                ? (reading.risk || "Unknown")
                 : "Unknown";
             const badge = cityStatus && cityStatus.source === "Manual"
                 ? "Manual"
@@ -99,8 +65,20 @@ async function refreshDashboard() {
                         <strong>${reading ? `${Math.round(reading.humidity)}%` : "--"}</strong>
                         <span>Humidity</span>
                     </div>
+                    <div class="city-value">
+                        <strong>${reading ? `${reading.rain.toFixed(1)}` : "--"}</strong>
+                        <span>Rain</span>
+                    </div>
+                    <div class="city-value">
+                        <strong>${reading ? `${reading.wind.toFixed(1)}` : "--"}</strong>
+                        <span>Wind</span>
+                    </div>
+                    <div class="city-value">
+                        <strong>${reading ? `${Math.round(reading.visibility)} m` : "--"}</strong>
+                        <span>Visibility</span>
+                    </div>
                 </div>
-                <p class="advice">${adviceFor(reading, cityAlerts)}</p>
+                <p class="advice">${reading ? reading.advice : "Connect a client to receive local conditions."}</p>
             `;
             cityGrid.appendChild(card);
         });
@@ -363,12 +341,16 @@ document.getElementById("reading-form").addEventListener("submit",
         submitButton.disabled = true;
 
         try {
+            const formData = new FormData(form);
+            const token = formData.get("token");
+            formData.delete("token");
             const response = await fetch("/reading", {
                 method: "POST",
                 headers: {
-                    "Content-Type": "application/x-www-form-urlencoded"
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Authorization": `Bearer ${token}`
                 },
-                body: new URLSearchParams(new FormData(form))
+                body: new URLSearchParams(formData)
             });
             const result = await response.json();
             if (!response.ok) {
