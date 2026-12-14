@@ -22,8 +22,23 @@ namespace
     int rejectedCount = 0;
     std::vector<Reading> recentReadings;
     Reading latestReadings[CITY_COUNT];
+    Reading liveLatestReadings[CITY_COUNT];
     bool hasLatestReading[CITY_COUNT] = {false, false, false};
+    bool hasLiveLatestReading[CITY_COUNT] = {false, false, false};
+    const char* latestSource[CITY_COUNT] =
+        {"Disconnected", "Disconnected", "Disconnected"};
     bool cityConnected[CITY_COUNT] = {false, false, false};
+    int cityConnectionCount[CITY_COUNT] = {0, 0, 0};
+    Result parallelStats;
+
+    void addRecentReading(const Reading& reading)
+    {
+        if (recentReadings.size() >= 10000)
+        {
+            recentReadings.erase(recentReadings.begin());
+        }
+        recentReadings.push_back(reading);
+    }
 
     void printAlerts(const Reading& reading)
     {
@@ -91,16 +106,20 @@ namespace
                 if (connectedCity == "unknown")
                 {
                     connectedCity = CITIES[reading.city];
+                    ++cityConnectionCount[reading.city];
+                    cityConnected[reading.city] = true;
                     std::cout << "[" << connectedCity << "] CONNECTED" << std::endl;
                 }
 
                 weatherCsv << line << '\n';
                 weatherCsv.flush();
                 ++storedCount;
-                recentReadings.push_back(reading);
+                addRecentReading(reading);
                 latestReadings[reading.city] = reading;
                 hasLatestReading[reading.city] = true;
-                cityConnected[reading.city] = true;
+                liveLatestReadings[reading.city] = reading;
+                hasLiveLatestReading[reading.city] = true;
+                latestSource[reading.city] = "Live";
                 std::cout << "[" << connectedCity
                           << "] temp=" << reading.temp
                           << " rain=" << reading.rain
@@ -118,7 +137,9 @@ namespace
             // Shared parallel processing runs after the mutex is released.
             if (snapshotReady)
             {
-                (void)processInParallel(snapshot, 4);
+                Result computedStats = processInParallel(snapshot, 4);
+                std::lock_guard<std::mutex> lock(outputMutex);
+                parallelStats = computedStats;
                 snapshotReady = false;
             }
 
@@ -136,7 +157,12 @@ namespace
             {
                 if (connectedCity == CITIES[cityIndex])
                 {
-                    cityConnected[cityIndex] = false;
+                    if (cityConnectionCount[cityIndex] > 0)
+                    {
+                        --cityConnectionCount[cityIndex];
+                    }
+                    cityConnected[cityIndex] =
+                        cityConnectionCount[cityIndex] > 0;
                     break;
                 }
             }
@@ -256,10 +282,10 @@ int main()
         weatherCsv << line << '\n';
         weatherCsv.flush();
         ++storedCount;
-        recentReadings.push_back(reading);
         latestReadings[reading.city] = reading;
         hasLatestReading[reading.city] = true;
-        cityConnected[reading.city] = true;
+        latestSource[reading.city] = "Manual";
+        addRecentReading(reading);
 
         response.set_content("{\"success\":true}",
                              "application/json");
@@ -279,6 +305,11 @@ int main()
             json << "{\"city\":\"" << CITIES[cityIndex] << "\""
                  << ",\"connected\":"
                  << (cityConnected[cityIndex] ? "true" : "false")
+                 << ",\"source\":\""
+                 << (cityConnected[cityIndex] ? "Live"
+                     : (latestSource[cityIndex] == std::string("Manual")
+                         ? "Manual" : "Disconnected"))
+                 << "\""
                  << '}';
         }
         json << "]}";
@@ -323,6 +354,40 @@ int main()
         response.set_content(json.str(), "application/json");
     });
 
+    httpServer.Get("/stats", [](const httplib::Request&, httplib::Response& response)
+    {
+        std::lock_guard<std::mutex> lock(outputMutex);
+        std::ostringstream json;
+        json << "{\"cities\":[";
+        for (int cityIndex = 0; cityIndex < CITY_COUNT; ++cityIndex)
+        {
+            if (cityIndex > 0)
+            {
+                json << ',';
+            }
+            const Stats& stats = parallelStats.cities[cityIndex];
+            json << "{\"city\":\"" << CITIES[cityIndex] << "\""
+                 << ",\"count\":" << stats.count;
+            if (stats.count > 0)
+            {
+                json << ",\"average\":" << stats.temperatureSum / stats.count
+                     << ",\"min\":" << stats.minimumTemperature
+                     << ",\"max\":" << stats.maximumTemperature;
+            }
+            else
+            {
+                json << ",\"average\":null"
+                     << ",\"min\":null"
+                     << ",\"max\":null";
+            }
+            json << ",\"rain_total\":" << stats.rainSum
+                 << ",\"alerts\":" << stats.alertCount
+                 << '}';
+        }
+        json << "]}";
+        response.set_content(json.str(), "application/json");
+    });
+
     httpServer.Get("/routes", [](const httplib::Request&, httplib::Response& response)
     {
         std::lock_guard<std::mutex> lock(outputMutex);
@@ -330,14 +395,14 @@ int main()
 
         for (int cityIndex = 0; cityIndex < CITY_COUNT; ++cityIndex)
         {
-            if (!cityConnected[cityIndex] || !hasLatestReading[cityIndex])
+            if (!cityConnected[cityIndex] || !hasLiveLatestReading[cityIndex])
             {
                 routeStatus[cityIndex] = RouteStatus::Unknown;
             }
             else
             {
                 routeStatus[cityIndex] =
-                    getRouteStatus(latestReadings[cityIndex]);
+                    getRouteStatus(liveLatestReadings[cityIndex]);
             }
         }
 
@@ -364,43 +429,41 @@ int main()
     {
         std::vector<Reading> readings;
         double loadMilliseconds = 0.0;
-
+        const char* sourceFile = "dataset.csv";
+        std::ifstream input(sourceFile);
+        if (!input)
         {
-            std::lock_guard<std::mutex> lock(outputMutex);
-            readings = recentReadings;
+            response.status = 404;
+            response.set_content(
+                "{\"source_file\":\"dataset.csv\","
+                "\"error\":\"Missing benchmark dataset: dataset.csv\"}",
+                "application/json");
+            return;
         }
 
-        std::ifstream input("weather_data.csv");
-        if (!input || input.peek() == std::ifstream::traits_type::eof())
+        readings.clear();
+        std::string line;
+        Reading reading;
+        loadMilliseconds = measureMilliseconds([&]
         {
-            input.close();
-            input.open("dataset.csv");
-        }
-        if (input)
-        {
-            readings.clear();
-            std::string line;
-            Reading reading;
-            loadMilliseconds = measureMilliseconds([&]
+            while (std::getline(input, line))
             {
-                while (std::getline(input, line))
+                if (!line.empty() && line.back() == '\r')
                 {
-                    if (!line.empty() && line.back() == '\r')
-                    {
-                        line.pop_back();
-                    }
-                    if (parseReading(line, reading))
-                    {
-                        readings.push_back(reading);
-                    }
+                    line.pop_back();
                 }
-            });
-        }
+                if (parseReading(line, reading))
+                {
+                    readings.push_back(reading);
+                }
+            }
+        });
 
         if (readings.empty())
         {
             response.set_content(
-                "{\"record_count\":0,\"load_ms\":0.0,"
+                "{\"source_file\":\"dataset.csv\",\"record_count\":0,"
+                "\"load_ms\":0.0,"
                 "\"serial_ms\":null,\"threads\":[]}",
                 "application/json");
             return;
@@ -413,7 +476,7 @@ int main()
         });
 
         std::ostringstream json;
-        json << "{\"record_count\":" << readings.size()
+        json << "{\"source_file\":\"dataset.csv\",\"record_count\":" << readings.size()
              << ",\"load_ms\":" << loadMilliseconds
              << ",\"serial_ms\":" << serialMilliseconds
              << ",\"threads\":[";

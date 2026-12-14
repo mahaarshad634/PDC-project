@@ -30,6 +30,10 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic -O2 analyze.cpp -o analyze.exe
 
 The server is linked with Winsock and the HTTP library is header-only.
 
+`/benchmark` always uses `dataset.csv` from the server working directory.
+It never falls back to `weather_data.csv`. If `dataset.csv` is missing, the
+endpoint returns HTTP 404 with `source_file` and an error message.
+
 ## Run the System
 
 Use separate terminals.
@@ -68,6 +72,7 @@ after its TCP connection is closed.
 - `/latest`: latest reading per city
 - `/status`: connection status per city
 - `/alerts`: active alerts per city
+- `/stats`: recent in-memory per-city parallel statistics
 - `/routes`: Lahore-Islamabad and Lahore-Karachi status
 - `/benchmark`: load time, serial time, and 1/2/4/8-thread benchmark
 - `/reading`: submit a manual weather reading from the dashboard

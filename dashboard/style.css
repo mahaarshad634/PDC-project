@@ -223,6 +223,44 @@ canvas {
     margin-top: 16px;
 }
 
+.stats-panel {
+    margin-top: 16px;
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 14px;
+}
+
+.stat-card {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 14px;
+}
+
+.stat-card h3 {
+    margin: 0 0 12px;
+}
+
+.stat-values {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.stat-value {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.stat-value strong {
+    display: block;
+    color: var(--text);
+    font-size: 18px;
+}
+
 .benchmark-heading {
     align-items: center;
 }
@@ -276,7 +314,8 @@ canvas {
 @media (max-width: 900px) {
     .city-grid,
     .content-grid,
-    .lower-grid {
+    .lower-grid,
+    .stats-grid {
         grid-template-columns: 1fr;
     }
 

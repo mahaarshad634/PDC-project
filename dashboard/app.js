@@ -49,16 +49,17 @@ function riskFor(reading, alerts) {
 
 async function refreshDashboard() {
     try {
-        const [latest, status, alerts] = await Promise.all([
+        const [latest, status, alerts, stats] = await Promise.all([
             fetchJson("/latest"),
             fetchJson("/status"),
-            fetchJson("/alerts")
+            fetchJson("/alerts"),
+            fetchJson("/stats")
         ]);
         const alertByCity = Object.fromEntries(
             alerts.cities.map(item => [item.city, item.alerts])
         );
         const statusByCity = Object.fromEntries(
-            status.cities.map(item => [item.city, item.connected])
+            status.cities.map(item => [item.city, item])
         );
 
         const cityGrid = document.getElementById("city-grid");
@@ -67,7 +68,13 @@ async function refreshDashboard() {
         latest.cities.forEach(city => {
             const reading = city.temp === undefined ? null : city;
             const cityAlerts = alertByCity[city.city] || [];
-            const risk = statusByCity[city.city] ? riskFor(reading, cityAlerts) : "Unknown";
+            const cityStatus = statusByCity[city.city];
+            const risk = cityStatus && cityStatus.connected
+                ? riskFor(reading, cityAlerts)
+                : "Unknown";
+            const badge = cityStatus && cityStatus.source === "Manual"
+                ? "Manual"
+                : risk;
 
             if (reading) {
                 history[city.city].push(reading);
@@ -81,7 +88,7 @@ async function refreshDashboard() {
             card.innerHTML = `
                 <div class="city-card-header">
                     <h3>${city.city}</h3>
-                    <span class="badge risk-${risk.toLowerCase()}">${risk}</span>
+                    <span class="badge ${badge === "Manual" ? "risk-caution" : `risk-${risk.toLowerCase()}`}">${badge}</span>
                 </div>
                 <div class="city-values">
                     <div class="city-value">
@@ -122,6 +129,25 @@ async function refreshDashboard() {
                 <span class="status-badge risk-${route.status.toLowerCase()}">${route.status}</span>
             `;
             routeList.appendChild(row);
+        });
+
+        const statsGrid = document.getElementById("stats-grid");
+        statsGrid.innerHTML = "";
+        stats.cities.forEach(city => {
+            const card = document.createElement("article");
+            card.className = "stat-card";
+            card.innerHTML = `
+                <h3>${city.city}</h3>
+                <div class="stat-values">
+                    <div class="stat-value">Count<strong>${city.count}</strong></div>
+                    <div class="stat-value">Average<strong>${city.average === null ? "--" : `${city.average.toFixed(1)}°C`}</strong></div>
+                    <div class="stat-value">Minimum<strong>${city.min === null ? "--" : `${city.min.toFixed(1)}°C`}</strong></div>
+                    <div class="stat-value">Maximum<strong>${city.max === null ? "--" : `${city.max.toFixed(1)}°C`}</strong></div>
+                    <div class="stat-value">Rain total<strong>${city.rain_total.toFixed(1)}</strong></div>
+                    <div class="stat-value">Alerts<strong>${city.alerts}</strong></div>
+                </div>
+            `;
+            statsGrid.appendChild(card);
         });
 
         drawCityCharts();
@@ -211,11 +237,11 @@ async function runBenchmark() {
     try {
         const benchmark = await fetchJson("/benchmark");
         document.getElementById("benchmark-summary").textContent =
-            `${benchmark.record_count} records | Load ${benchmark.load_ms.toFixed(3)} ms | Serial ${benchmark.serial_ms === null ? "--" : benchmark.serial_ms.toFixed(3) + " ms"}`;
+            `${benchmark.source_file || "dataset.csv"} | ${benchmark.record_count} records | Load ${benchmark.load_ms.toFixed(3)} ms | Serial ${benchmark.serial_ms === null ? "--" : benchmark.serial_ms.toFixed(3) + " ms"}`;
         drawBenchmarkChart(benchmark);
     } catch (error) {
         document.getElementById("benchmark-summary").textContent =
-            "Benchmark failed.";
+            `Benchmark failed: ${error.message}`;
         console.error(error);
     } finally {
         button.disabled = false;
