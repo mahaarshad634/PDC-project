@@ -82,6 +82,7 @@ Example:
 ```bash
 curl http://127.0.0.1:8081/status
 curl http://127.0.0.1:8081/routes
+curl http://127.0.0.1:8081/stats
 curl http://127.0.0.1:8081/benchmark
 curl -X POST -d "city=Lahore&temp=25&humidity=60&rain=0&wind=10&visibility=5000" http://127.0.0.1:8081/reading
 ```

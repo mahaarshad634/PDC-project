@@ -268,24 +268,40 @@ int main()
             + "," + request.get_param_value("wind")
             + "," + request.get_param_value("visibility");
 
-        std::lock_guard<std::mutex> lock(outputMutex);
-        if (reading.city < 0
-            || !parseReading(line, reading)
-            || reading.city < 0)
+        std::vector<Reading> snapshot;
+        bool snapshotReady = false;
         {
-            response.status = 400;
-            response.set_content("{\"error\":\"Invalid city or reading range\"}",
-                                 "application/json");
-            return;
+            std::lock_guard<std::mutex> lock(outputMutex);
+            if (reading.city < 0
+                || !parseReading(line, reading)
+                || reading.city < 0)
+            {
+                response.status = 400;
+                response.set_content("{\"error\":\"Invalid city or reading range\"}",
+                                     "application/json");
+                return;
+            }
+
+            weatherCsv << line << '\n';
+            weatherCsv.flush();
+            ++storedCount;
+            latestReadings[reading.city] = reading;
+            hasLatestReading[reading.city] = true;
+            latestSource[reading.city] = "Manual";
+            addRecentReading(reading);
+            if (storedCount % 100 == 0)
+            {
+                snapshot = recentReadings;
+                snapshotReady = true;
+            }
         }
 
-        weatherCsv << line << '\n';
-        weatherCsv.flush();
-        ++storedCount;
-        latestReadings[reading.city] = reading;
-        hasLatestReading[reading.city] = true;
-        latestSource[reading.city] = "Manual";
-        addRecentReading(reading);
+        if (snapshotReady)
+        {
+            Result computedStats = processInParallel(snapshot, 4);
+            std::lock_guard<std::mutex> lock(outputMutex);
+            parallelStats = computedStats;
+        }
 
         response.set_content("{\"success\":true}",
                              "application/json");
