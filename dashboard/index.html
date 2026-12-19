@@ -24,52 +24,59 @@
             <span id="update-time" class="update-time">Waiting for data</span>
         </section>
 
-        <section class="panel input-panel">
-            <div class="panel-heading">
-                <div>
-                    <p class="eyebrow">MANUAL INPUT</p>
-                    <h2>Add Weather Reading</h2>
-                </div>
-            </div>
-            <form id="reading-form" class="reading-form">
-                <label>
-                    City
-                    <select name="city" required>
-                        <option value="Lahore">Lahore</option>
-                        <option value="Karachi">Karachi</option>
-                        <option value="Islamabad">Islamabad</option>
-                    </select>
-                </label>
-                <label>
-                    Temperature (°C)
-                    <input name="temp" type="number" step="0.1" min="-30" max="60" required>
-                </label>
-                <label>
-                    Humidity (%)
-                    <input name="humidity" type="number" step="0.1" min="0" max="100" required>
-                </label>
-                <label>
-                    Rain
-                    <input name="rain" type="number" step="0.1" min="0" max="500" required>
-                </label>
-                <label>
-                    Wind
-                    <input name="wind" type="number" step="0.1" min="0" max="250" required>
-                </label>
-                <label>
-                    Visibility (m)
-                    <input name="visibility" type="number" step="1" min="0" max="20000" required>
-                </label>
-                <label>
-                    API Token
-                    <input name="token" type="password" required autocomplete="off">
-                </label>
-                <button type="submit">Submit Reading</button>
-            </form>
-            <p id="reading-message" class="reading-message"></p>
-        </section>
-
         <section id="city-grid" class="city-grid"></section>
+
+        <p class="data-source">
+            <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo.com</a>
+        </p>
+
+        <section class="panel input-panel">
+            <details>
+                <summary class="panel-heading">
+                    <div>
+                        <p class="eyebrow">OPTIONAL MANUAL INPUT</p>
+                        <h2>Add Weather Reading</h2>
+                    </div>
+                    <span class="details-indicator" aria-hidden="true"></span>
+                </summary>
+                <form id="reading-form" class="reading-form">
+                    <label>
+                        City
+                        <select name="city" required>
+                            <option value="Lahore">Lahore</option>
+                            <option value="Karachi">Karachi</option>
+                            <option value="Islamabad">Islamabad</option>
+                        </select>
+                    </label>
+                    <label>
+                        Temperature (°C)
+                        <input name="temp" type="number" step="0.1" min="-30" max="60" required>
+                    </label>
+                    <label>
+                        Humidity (%)
+                        <input name="humidity" type="number" step="0.1" min="0" max="100" required>
+                    </label>
+                    <label>
+                        Precipitation (mm)
+                        <input name="rain" type="number" step="0.1" min="0" max="500" required>
+                    </label>
+                    <label>
+                        Wind (km/h)
+                        <input name="wind" type="number" step="0.1" min="0" max="250" required>
+                    </label>
+                    <label>
+                        Visibility (m)
+                        <input name="visibility" type="number" step="1" min="0" max="20000" required>
+                    </label>
+                    <label>
+                        API Token
+                        <input name="token" type="password" required autocomplete="off">
+                    </label>
+                    <button type="submit">Submit Reading</button>
+                </form>
+                <p id="reading-message" class="reading-message"></p>
+            </details>
+        </section>
 
         <section class="content-grid">
             <article class="panel">

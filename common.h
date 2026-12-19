@@ -300,5 +300,6 @@ inline bool parseReading(const std::string& line, Reading& reading)
         && isInRange(reading.humidity, 0, 100)
         && isInRange(reading.rain, 0, 500)
         && isInRange(reading.wind, 0, 250)
-        && isInRange(reading.visibility, 0, 20000);
+        && reading.visibility >= 0
+        && std::isfinite(reading.visibility);
 }

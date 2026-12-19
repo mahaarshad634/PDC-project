@@ -38,9 +38,69 @@ namespace
     bool hasLiveLatestReading[CITY_COUNT] = {false, false, false};
     const char* latestSource[CITY_COUNT] =
         {"Disconnected", "Disconnected", "Disconnected"};
+    std::string latestTimestamp[CITY_COUNT];
     bool cityConnected[CITY_COUNT] = {false, false, false};
     int cityConnectionCount[CITY_COUNT] = {0, 0, 0};
+    std::string cityConnectionSource[CITY_COUNT];
     Result parallelStats;
+
+    std::string jsonEscape(const std::string& value)
+    {
+        std::string escaped;
+        for (unsigned char character : value)
+        {
+            switch (character)
+            {
+                case '"':
+                    escaped += "\\\"";
+                    break;
+                case '\\':
+                    escaped += "\\\\";
+                    break;
+                case '\b':
+                    escaped += "\\b";
+                    break;
+                case '\f':
+                    escaped += "\\f";
+                    break;
+                case '\n':
+                    escaped += "\\n";
+                    break;
+                case '\r':
+                    escaped += "\\r";
+                    break;
+                case '\t':
+                    escaped += "\\t";
+                    break;
+                default:
+                    if (character < 0x20)
+                    {
+                        char escapedCharacter[7];
+                        std::snprintf(escapedCharacter,
+                                      sizeof escapedCharacter,
+                                      "\\u%04x", character);
+                        escaped += escapedCharacter;
+                    }
+                    else
+                    {
+                        escaped += static_cast<char>(character);
+                    }
+            }
+        }
+        return escaped;
+    }
+
+    std::string timestampFromLine(const std::string& line)
+    {
+        const size_t firstComma = line.find(',');
+        const size_t secondComma = line.find(',', firstComma + 1);
+        if (firstComma == std::string::npos
+            || secondComma == std::string::npos)
+        {
+            return std::string();
+        }
+        return line.substr(firstComma + 1, secondComma - firstComma - 1);
+    }
 
     void addRecentReading(const Reading& reading)
     {
@@ -171,6 +231,8 @@ namespace
 
         std::string receivedData;
         std::string connectedCity = "unknown";
+        std::string connectionSource = "Simulated";
+        bool sourceDeclared = false;
         char receiveBuffer[512];
         int receivedBytes;
         std::vector<Reading> snapshot;
@@ -187,6 +249,30 @@ namespace
             {
                 std::string line = receivedData.substr(0, lineEnd);
                 receivedData.erase(0, lineEnd + 1);
+
+                if (line.compare(0, 7, "SOURCE=") == 0)
+                {
+                    if (connectedCity != "unknown" || sourceDeclared
+                        || (line != "SOURCE=Live"
+                            && line != "SOURCE=Simulated"))
+                    {
+                        const char rejection[] =
+                            "ERROR: source declaration must be SOURCE=Live or "
+                            "SOURCE=Simulated and appear once before readings\n";
+                        send(clientSocket, rejection,
+                             static_cast<int>(sizeof rejection - 1),
+                             SEND_FLAGS);
+                        closeSocket(clientSocket);
+                        std::lock_guard<std::mutex> lock(outputMutex);
+                        std::cout << "CONNECTION REJECTED: invalid source "
+                                     "declaration\n";
+                        return;
+                    }
+                    connectionSource = line.substr(7);
+                    sourceDeclared = true;
+                    continue;
+                }
+
                 Reading reading;
 
                 std::lock_guard<std::mutex> lock(outputMutex);
@@ -199,9 +285,27 @@ namespace
 
                 if (connectedCity == "unknown")
                 {
+                    if (cityConnectionCount[reading.city] > 0
+                        && cityConnectionSource[reading.city]
+                               != connectionSource)
+                    {
+                        const char rejection[] =
+                            "ERROR: city already has a "
+                            "different data source connected\n";
+                        send(clientSocket, rejection,
+                             static_cast<int>(sizeof rejection - 1),
+                             SEND_FLAGS);
+                        closeSocket(clientSocket);
+                        std::cout << "CONNECTION REJECTED: " << CITIES[reading.city]
+                                  << " already uses "
+                                  << cityConnectionSource[reading.city]
+                                  << " data\n";
+                        return;
+                    }
                     connectedCity = CITIES[reading.city];
                     ++cityConnectionCount[reading.city];
                     cityConnected[reading.city] = true;
+                    cityConnectionSource[reading.city] = connectionSource;
                     std::cout << "[" << connectedCity << "] CONNECTED" << std::endl;
                 }
 
@@ -213,7 +317,9 @@ namespace
                 hasLatestReading[reading.city] = true;
                 liveLatestReadings[reading.city] = reading;
                 hasLiveLatestReading[reading.city] = true;
-                latestSource[reading.city] = "Live";
+                latestSource[reading.city] =
+                    connectionSource == "Live" ? "Live" : "Simulated";
+                latestTimestamp[reading.city] = timestampFromLine(line);
                 std::cout << "[" << connectedCity
                           << "] temp=" << reading.temp
                           << " rain=" << reading.rain
@@ -257,6 +363,10 @@ namespace
                     }
                     cityConnected[cityIndex] =
                         cityConnectionCount[cityIndex] > 0;
+                    if (!cityConnected[cityIndex])
+                    {
+                        cityConnectionSource[cityIndex].clear();
+                    }
                     break;
                 }
             }
@@ -299,7 +409,10 @@ int main()
                      << ",\"wind\":" << reading.wind
                      << ",\"visibility\":" << reading.visibility
                      << ",\"risk\":\"" << getRiskName(reading) << "\""
-                     << ",\"advice\":\"" << getWeatherAdvice(reading) << "\"";
+                     << ",\"advice\":\"" << getWeatherAdvice(reading) << "\""
+                     << ",\"source\":\"" << latestSource[cityIndex] << "\""
+                     << ",\"timestamp\":\""
+                     << jsonEscape(latestTimestamp[cityIndex]) << "\"";
             }
             json << '}';
         }
@@ -408,6 +521,7 @@ int main()
             latestReadings[reading.city] = reading;
             hasLatestReading[reading.city] = true;
             latestSource[reading.city] = "Manual";
+            latestTimestamp[reading.city] = timestamp;
             addRecentReading(reading);
             if (storedCount % 100 == 0)
             {
@@ -442,9 +556,7 @@ int main()
                  << ",\"connected\":"
                  << (cityConnected[cityIndex] ? "true" : "false")
                  << ",\"source\":\""
-                 << (cityConnected[cityIndex] ? "Live"
-                     : (latestSource[cityIndex] == std::string("Manual")
-                         ? "Manual" : "Disconnected"))
+                 << latestSource[cityIndex]
                  << "\""
                  << '}';
         }

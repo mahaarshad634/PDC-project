@@ -67,11 +67,11 @@ async function refreshDashboard() {
                     </div>
                     <div class="city-value">
                         <strong>${reading ? `${reading.rain.toFixed(1)}` : "--"}</strong>
-                        <span>Rain</span>
+                        <span>Precipitation (mm)</span>
                     </div>
                     <div class="city-value">
                         <strong>${reading ? `${reading.wind.toFixed(1)}` : "--"}</strong>
-                        <span>Wind</span>
+                        <span>Wind (km/h)</span>
                     </div>
                     <div class="city-value">
                         <strong>${reading ? `${Math.round(reading.visibility)} m` : "--"}</strong>
@@ -80,6 +80,11 @@ async function refreshDashboard() {
                 </div>
                 <p class="advice">${reading ? reading.advice : "Connect a client to receive local conditions."}</p>
             `;
+            const sourceMeta = document.createElement("p");
+            sourceMeta.className = "source-meta";
+            sourceMeta.textContent = `Source: ${city.source || "Disconnected"}`
+                + (city.timestamp ? ` · Data time: ${city.timestamp}` : "");
+            card.appendChild(sourceMeta);
             cityGrid.appendChild(card);
         });
 

@@ -93,7 +93,7 @@ main {
 
 .city-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
     gap: 16px;
 }
 
@@ -153,18 +153,21 @@ main {
 
 .city-values {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 10px;
 }
 
 .city-value {
-    border-left: 3px solid var(--line);
-    padding-left: 10px;
+    min-width: 0;
+    border-radius: 8px;
+    padding: 10px;
+    background: var(--background);
 }
 
 .city-value strong {
     display: block;
-    font-size: 24px;
+    overflow-wrap: anywhere;
+    font-size: clamp(16px, 2vw, 22px);
 }
 
 .city-value span,
@@ -176,6 +179,26 @@ main {
 .advice {
     min-height: 38px;
     margin: 16px 0 0;
+}
+
+.source-meta,
+.data-source {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.source-meta {
+    margin: 8px 0 0;
+    overflow-wrap: anywhere;
+}
+
+.data-source {
+    margin: 10px 0 16px;
+    text-align: right;
+}
+
+.data-source a {
+    color: var(--blue);
 }
 
 .content-grid {
@@ -275,12 +298,35 @@ canvas {
     margin-bottom: 16px;
 }
 
+details > summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+details > summary::-webkit-details-marker {
+    display: none;
+}
+
+.details-indicator::before {
+    content: "+";
+    color: var(--blue);
+    font-size: 24px;
+    font-weight: 700;
+}
+
+details[open] .details-indicator::before {
+    content: "−";
+}
+
+details[open] .reading-form {
+    margin-top: 18px;
+}
+
 .reading-form {
     display: grid;
-    grid-template-columns: repeat(7, minmax(110px, 1fr)) auto;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
     gap: 12px;
     align-items: end;
-    margin-top: 14px;
 }
 
 .reading-form label {
@@ -292,6 +338,7 @@ canvas {
 .reading-form input,
 .reading-form select {
     width: 100%;
+    min-width: 0;
     margin-top: 6px;
     border: 1px solid var(--line);
     border-radius: 7px;
@@ -312,22 +359,38 @@ canvas {
 }
 
 @media (max-width: 900px) {
-    .city-grid,
     .content-grid,
     .lower-grid,
     .stats-grid {
         grid-template-columns: 1fr;
     }
 
-    .city-values {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+    .topbar {
+        height: auto;
     }
+}
 
-    .reading-form {
-        grid-template-columns: 1fr 1fr;
+@media (max-width: 520px) {
+    main {
+        width: calc(100% - 28px);
+        margin-top: 16px;
     }
 
     .topbar {
-        height: auto;
+        padding: 16px;
+        gap: 12px;
+    }
+
+    .topbar h1 {
+        font-size: 24px;
+    }
+
+    .panel,
+    .city-card {
+        padding: 14px;
+    }
+
+    .reading-form {
+        grid-template-columns: 1fr;
     }
 }
