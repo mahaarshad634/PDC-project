@@ -4,6 +4,26 @@ const history = {
     Karachi: [],
     Islamabad: []
 };
+const additionalCities = new Map();
+const additionalCityNames = new Set([
+    "Faisalabad",
+    "Multan",
+    "Peshawar",
+    "Quetta",
+    "Hyderabad",
+    "Gujranwala",
+    "Sialkot"
+]);
+const additionalCityRefreshMs = 5 * 60 * 1000;
+const additionalCityRetryMs = 15 * 1000;
+const maximumSourceAgeMs = 30 * 60 * 1000;
+const openMeteoUnits = {
+    temperature_2m: "°C",
+    relative_humidity_2m: "%",
+    precipitation: "mm",
+    wind_speed_10m: "km/h",
+    visibility: "m"
+};
 
 async function fetchJson(path) {
     const response = await fetch(path);
@@ -11,6 +31,235 @@ async function fetchJson(path) {
         throw new Error(`${path} returned ${response.status}`);
     }
     return response.json();
+}
+
+async function findPakistaniCity(name) {
+    const query = new URLSearchParams({
+        name,
+        count: "10",
+        language: "en",
+        format: "json",
+        countryCode: "PK"
+    });
+    const response = await fetchJson(
+        `https://geocoding-api.open-meteo.com/v1/search?${query}`
+    );
+    const place = (response.results || []).find(result =>
+        result.country_code === "PK"
+        && result.name.toLowerCase() === name.toLowerCase()
+    );
+    if (!place) {
+        throw new Error(`${name} was not found in Pakistan.`);
+    }
+
+    return {
+        name: place.name,
+        region: place.admin1 || "Pakistan",
+        latitude: place.latitude,
+        longitude: place.longitude
+    };
+}
+
+function getAdditionalCityRisk(reading) {
+    if (reading.visibility < 200 || reading.rain > 20
+        || reading.wind > 60 || reading.temp > 40) {
+        return "Delay";
+    }
+    if (reading.visibility < 1000 || reading.temp > 35
+        || reading.humidity > 90) {
+        return "Caution";
+    }
+    return "Safe";
+}
+
+function getAdditionalCityAdvice(reading) {
+    if (reading.visibility < 200) {
+        return "Low visibility: use fog lights and reduce speed.";
+    }
+    if (reading.rain > 20) {
+        return "Heavy rain: avoid unnecessary travel.";
+    }
+    if (reading.wind > 60) {
+        return "High wind: avoid unnecessary travel.";
+    }
+    if (reading.temp < 2) {
+        return "Cold conditions: wear warm clothing and limit exposure.";
+    }
+    if (reading.temp > 35) {
+        return "Heat above 35 C: remain hydrated and limit exposure.";
+    }
+    if (reading.humidity > 90) {
+        return "High humidity: sensitive travelers should take care.";
+    }
+    return "Conditions are currently normal.";
+}
+
+async function fetchAdditionalCityWeather(city) {
+    const query = new URLSearchParams({
+        latitude: city.place.latitude,
+        longitude: city.place.longitude,
+        current: Object.keys(openMeteoUnits).join(","),
+        temperature_unit: "celsius",
+        wind_speed_unit: "kmh",
+        precipitation_unit: "mm",
+        timezone: "UTC"
+    });
+    const response = await fetchJson(
+        `https://api.open-meteo.com/v1/forecast?${query}`
+    );
+    if (response.utc_offset_seconds !== 0) {
+        throw new Error("Open-Meteo did not return a UTC timestamp.");
+    }
+    for (const [field, unit] of Object.entries(openMeteoUnits)) {
+        if (response.current_units?.[field] !== unit) {
+            throw new Error(`Open-Meteo returned an unexpected unit for ${field}.`);
+        }
+    }
+
+    const current = response.current;
+    if (!current || typeof current.time !== "string") {
+        throw new Error("Open-Meteo returned no current weather data.");
+    }
+    const sourceTimestamp = /(?:Z|[+-]\d{2}:\d{2})$/i.test(current.time)
+        ? current.time
+        : `${current.time}Z`;
+    const timestamp = new Date(sourceTimestamp);
+    if (Number.isNaN(timestamp.getTime())) {
+        throw new Error("Open-Meteo returned an invalid source timestamp.");
+    }
+    if (Date.now() - timestamp.getTime() > maximumSourceAgeMs) {
+        throw new Error("Open-Meteo source data is older than 30 minutes.");
+    }
+
+    const values = {
+        temp: current.temperature_2m,
+        humidity: current.relative_humidity_2m,
+        rain: current.precipitation,
+        wind: current.wind_speed_10m,
+        visibility: current.visibility
+    };
+    const bounds = {
+        temp: [-30, 60],
+        humidity: [0, 100],
+        rain: [0, 500],
+        wind: [0, 250],
+        visibility: [0, Number.POSITIVE_INFINITY]
+    };
+    for (const [field, value] of Object.entries(values)) {
+        const [minimum, maximum] = bounds[field];
+        if (typeof value !== "number" || !Number.isFinite(value)
+            || value < minimum || value > maximum) {
+            throw new Error(`Open-Meteo returned an invalid ${field} value.`);
+        }
+    }
+
+    const reading = {
+        ...values,
+        timestamp: sourceTimestamp,
+        source: "Live"
+    };
+    reading.risk = getAdditionalCityRisk(reading);
+    reading.advice = getAdditionalCityAdvice(reading);
+    city.reading = reading;
+    city.error = "";
+    city.nextFetchAt = Date.now() + additionalCityRefreshMs;
+}
+
+function createAdditionalCityCard(city) {
+    const card = document.createElement("article");
+    card.className = "city-card";
+    const reading = city.reading
+        && Date.now() - new Date(city.reading.timestamp).getTime() <= maximumSourceAgeMs
+        ? city.reading
+        : null;
+    const risk = reading ? reading.risk : "Unknown";
+
+    const header = document.createElement("div");
+    header.className = "city-card-header";
+    const title = document.createElement("h3");
+    title.textContent = `${city.place.name}, ${city.place.region}`;
+    const badge = document.createElement("span");
+    badge.className = `badge risk-${risk.toLowerCase()}`;
+    badge.textContent = risk;
+    header.append(title, badge);
+    card.appendChild(header);
+
+    const values = document.createElement("div");
+    values.className = "city-values";
+    const entries = [
+        ["Temperature", reading ? `${reading.temp.toFixed(1)}°C` : "--"],
+        ["Humidity", reading ? `${Math.round(reading.humidity)}%` : "--"],
+        ["Precipitation (mm)", reading ? reading.rain.toFixed(1) : "--"],
+        ["Wind (km/h)", reading ? reading.wind.toFixed(1) : "--"],
+        ["Visibility", reading ? `${Math.round(reading.visibility)} m` : "--"]
+    ];
+    for (const [label, value] of entries) {
+        const item = document.createElement("div");
+        item.className = "city-value";
+        const strong = document.createElement("strong");
+        strong.textContent = value;
+        const caption = document.createElement("span");
+        caption.textContent = label;
+        item.append(strong, caption);
+        values.appendChild(item);
+    }
+    card.appendChild(values);
+
+    const advice = document.createElement("p");
+    advice.className = "advice";
+    advice.textContent = reading
+        ? reading.advice
+        : (city.error || "Fetching weather data from Open-Meteo...");
+    card.appendChild(advice);
+
+    const sourceMeta = document.createElement("p");
+    sourceMeta.className = "source-meta";
+    sourceMeta.textContent = reading
+        ? `Source: Live · Data time: ${reading.timestamp}`
+        : "Source: Open-Meteo · Waiting for current data";
+    card.appendChild(sourceMeta);
+
+    const removeButton = document.createElement("button");
+    removeButton.className = "remove-city";
+    removeButton.type = "button";
+    removeButton.textContent = "Remove city";
+    removeButton.addEventListener("click", () => {
+        additionalCities.delete(city.place.name);
+        renderAdditionalCities();
+    });
+    card.appendChild(removeButton);
+    return card;
+}
+
+function renderAdditionalCities() {
+    const cityGrid = document.getElementById("city-grid");
+    cityGrid.querySelectorAll("[data-additional-city]").forEach(card =>
+        card.remove()
+    );
+    additionalCities.forEach(city => {
+        const card = createAdditionalCityCard(city);
+        card.dataset.additionalCity = "true";
+        cityGrid.appendChild(card);
+    });
+}
+
+function refreshAdditionalCities() {
+    additionalCities.forEach(city => {
+        if (city.fetching || Date.now() < city.nextFetchAt) {
+            return;
+        }
+        city.fetching = true;
+        fetchAdditionalCityWeather(city)
+            .catch(error => {
+                city.error = `Weather unavailable: ${error.message}`;
+                city.nextFetchAt = Date.now() + additionalCityRetryMs;
+                console.error(`Could not refresh ${city.place.name}:`, error);
+            })
+            .finally(() => {
+                city.fetching = false;
+                renderAdditionalCities();
+            });
+    });
 }
 
 async function refreshDashboard() {
@@ -87,6 +336,7 @@ async function refreshDashboard() {
             card.appendChild(sourceMeta);
             cityGrid.appendChild(card);
         });
+        renderAdditionalCities();
 
         const alertList = document.getElementById("alerts-list");
         alertList.innerHTML = "";
@@ -337,36 +587,52 @@ document.getElementById("refresh-button").addEventListener("click",
 document.getElementById("benchmark-button").addEventListener("click",
     runBenchmark);
 
-document.getElementById("reading-form").addEventListener("submit",
+document.getElementById("city-form").addEventListener("submit",
     async event => {
         event.preventDefault();
         const form = event.currentTarget;
-        const message = document.getElementById("reading-message");
+        const message = document.getElementById("city-message");
         const submitButton = form.querySelector("button[type='submit']");
+        const cityName = new FormData(form).get("city");
         submitButton.disabled = true;
 
         try {
-            const formData = new FormData(form);
-            const token = formData.get("token");
-            formData.delete("token");
-            const response = await fetch("/reading", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/x-www-form-urlencoded",
-                    "Authorization": `Bearer ${token}`
-                },
-                body: new URLSearchParams(formData)
-            });
-            const result = await response.json();
-            if (!response.ok) {
-                throw new Error(result.error || "Reading was rejected");
+            if (!additionalCityNames.has(cityName)) {
+                throw new Error("Choose a city from the list.");
             }
-            message.className = "reading-message";
-            message.textContent = "Reading submitted successfully.";
+            if (additionalCities.has(cityName)) {
+                throw new Error(`${cityName} is already in City Overview.`);
+            }
+
+            const place = await findPakistaniCity(cityName);
+            const city = {
+                place,
+                reading: null,
+                error: "",
+                fetching: true,
+                nextFetchAt: 0
+            };
+            additionalCities.set(place.name, city);
+            renderAdditionalCities();
+
+            try {
+                await fetchAdditionalCityWeather(city);
+                message.textContent = `${place.name} added with live weather.`;
+                message.className = "city-message";
+            } catch (error) {
+                city.error = `Weather unavailable: ${error.message}`;
+                city.nextFetchAt = Date.now() + additionalCityRetryMs;
+                console.error(`Could not fetch ${place.name}:`, error);
+                message.textContent = `${place.name} added, but weather is unavailable. Retrying shortly.`;
+                message.className = "city-message error";
+            } finally {
+                city.fetching = false;
+                renderAdditionalCities();
+            }
+
             form.reset();
-            await refreshDashboard();
         } catch (error) {
-            message.className = "reading-message error";
+            message.className = "city-message error";
             message.textContent = error.message;
         } finally {
             submitButton.disabled = false;
@@ -375,3 +641,5 @@ document.getElementById("reading-form").addEventListener("submit",
 
 refreshDashboard();
 setInterval(refreshDashboard, 3000);
+refreshAdditionalCities();
+setInterval(refreshAdditionalCities, 3000);

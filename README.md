@@ -100,18 +100,32 @@ starting live data for that same city (and vice versa). The existing TCP reading
 line format is unchanged; the live client declares its source once per
 connection before sending readings.
 
+The dashboard's optional city picker adds Faisalabad, Multan, Peshawar, Quetta,
+Hyderabad, Gujranwala, or Sialkot to City Overview without asking for weather
+values. It resolves the selected Pakistani city using the
+[Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api), then
+fetches and refreshes its current weather from the Forecast API every five
+minutes. Additional city cards show the same current values, source timestamp,
+risk, and advice; failed requests are reported and retried after 15 seconds.
+These browser-added cities are for the dashboard overview and are not added to
+the server's TCP `/latest`, route, or statistics data.
+
 #### Live client test steps
 
 1. Start `start_live.bat` and wait for the three successful fetch messages.
 2. Open `http://127.0.0.1:8081/`. Confirm each city card shows source `Live`,
    its Open-Meteo source time, and current values; confirm the attribution link.
-3. In a separate terminal, run `client.exe Lahore fog`. The server should report
+3. Expand “Add a Pakistani City”, select one of the listed cities, and click
+   “Add Live Weather”. Confirm a new card appears with Open-Meteo data and its
+   source timestamp. Add a different city to check that multiple cards can be
+   shown, and use “Remove city” to remove one.
+4. In a separate terminal, run `client.exe Lahore fog`. The server should report
    a clear different-source rejection and the live client should report it too.
    Stop the demo; live data continues on its next retry.
-4. Stop the live client with `Ctrl+C`. Routes using that city should become
+5. Stop the live client with `Ctrl+C`. Routes using that city should become
    `Unknown`. Run `client.exe Lahore fog` and confirm the card identifies it as
    `Simulated`; stop it before testing live data for Lahore again.
-5. To test offline behavior, disconnect internet access before starting the live
+6. To test offline behavior, disconnect internet access before starting the live
    client. It reports fetch failures and retries without sending fabricated
    readings; with no prior connection, those cities remain disconnected and
    routes are `Unknown`. If internet is disconnected after a successful fetch,
@@ -127,7 +141,7 @@ connection before sending readings.
 - `/stats`: recent in-memory per-city parallel statistics
 - `/routes`: Lahore-Islamabad and Lahore-Karachi status
 - `/benchmark`: load time, serial time, and 1/2/4/8-thread benchmark
-- `/reading`: submit a manual weather reading from the dashboard
+- `/reading`: submit a token-protected manual reading through the HTTP API
 
 Example:
 
@@ -196,7 +210,8 @@ The dashboard refreshes every three seconds and shows:
 - temperature and humidity charts
 - active alert lists
 - Lahore-Islamabad and Lahore-Karachi route statuses
-- manual weather input for any of the three cities
+- optional add-city picker for seven additional Pakistani cities; it fetches
+  their current conditions from Open-Meteo without manual weather entry
 - rain, wind, and visibility values for each city card
 - a benchmark button and timing chart
 
